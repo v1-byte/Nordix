@@ -6,6 +6,7 @@ import android.app.StatusBarManager
 import android.content.pm.PackageManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
@@ -23,6 +24,7 @@ class MainActivity : FlutterActivity() {
     private val heavy = Executors.newCachedThreadPool()
     private val heavyMethods = setOf(
         "installRootfs", "wipeRootfs", "ensureVnc", "startDesktop", "ensureSsh", "engineStatus", "setupDesktop",
+        "installTermux", "wipeTermux",
     )
 
     /** True setelah tombol panel ditekan, sampai dibaca Flutter. */
@@ -32,9 +34,27 @@ class MainActivity : FlutterActivity() {
     @Volatile
     private var homeRequested = false
 
+    /** Lingkungan yang diminta widget ("termux"/"alpine"), sampai dibaca Flutter. */
+    @Volatile
+    private var widgetEnvRequested: String? = null
+
+    /** True setelah tombol "Berhenti" di notifikasi FGS ditekan, sampai dibaca Flutter. */
+    @Volatile
+    private var sessionsStopRequested = false
+
+    private val sessionsStoppedReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            sessionsStopRequested = true
+        }
+    }
+
     private var torch: Torch? = null
 
     override fun onDestroy() {
+        try {
+            unregisterReceiver(sessionsStoppedReceiver)
+        } catch (_: Exception) {
+        }
         torch?.close()
         torch = null
         super.onDestroy()
@@ -42,16 +62,29 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Dengarkan tombol "Berhenti" pada notifikasi sesi terminal.
+        try {
+            val filter = IntentFilter(TerminalService.ACTION_SESSIONS_STOPPED)
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(sessionsStoppedReceiver, filter, RECEIVER_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(sessionsStoppedReceiver, filter)
+            }
+        } catch (_: Exception) {
+        }
         // Juga setelah activity dibuat ulang (warna sistem berganti), agar beranda tema muncul lagi.
         if (intent.hasCategory(Intent.CATEGORY_HOME)) homeRequested = true
         val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (savedInstanceState == null && !fromHistory && intent.action == ACTION_MENU) menuRequested = true
+        intent.getStringExtra(FrostWidgetProvider.EXTRA_ENV)?.let { widgetEnvRequested = it }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) homeRequested = true
         if (intent.action == ACTION_MENU) menuRequested = true
+        intent.getStringExtra(FrostWidgetProvider.EXTRA_ENV)?.let { widgetEnvRequested = it }
     }
 
     /** Android 13+: minta sistem menambahkan tombol. false bila harus ditambahkan manual. */
@@ -98,9 +131,13 @@ class MainActivity : FlutterActivity() {
         val shizuku = ShizukuBridge(this)
         val overlay = OverlayController()
         val linux = LinuxEnv(this)
+        val termux = TermuxEnv(this)
         val stats = SystemStats(this)
         val apps = AppsController(this)
         val engine = EngineController(this, linux)
+        val api = TermuxApiBridge(this)
+        // Watcher jembatan Termux:API untuk shim shell (clipboard/notifikasi/baterai).
+        TermuxApiBridge.ensureWatcher(this)
         torch?.close()
         torch = Torch(this)
 
@@ -117,7 +154,7 @@ class MainActivity : FlutterActivity() {
             // Semua panggilan berat dijalankan di thread terpisah.
             (if (call.method in heavyMethods) heavy else io).execute {
                 try {
-                    val out = dispatch(call, shizuku, overlay, linux, stats, apps, engine)
+                    val out = dispatch(call, shizuku, overlay, linux, termux, stats, apps, engine, api)
                     runOnUiThread { result.success(out) }
                 } catch (e: Throwable) {
                     runOnUiThread { result.error("NATIVE_ERROR", e.message, null) }
@@ -160,9 +197,11 @@ class MainActivity : FlutterActivity() {
         z: ShizukuBridge,
         o: OverlayController,
         l: LinuxEnv,
+        t: TermuxEnv,
         st: SystemStats,
         ap: AppsController,
         eng: EngineController,
+        api: TermuxApiBridge,
     ): Any? = when (c.method) {
         "shizukuStatus" -> z.status()
         "shizukuRequest" -> { z.request(); null }
@@ -180,6 +219,53 @@ class MainActivity : FlutterActivity() {
         "isRootfsInstalled" -> l.isInstalled(c.argument<String>("distro") ?: "alpine")
         "installRootfs" -> l.install(c.argument<String>("distro") ?: "alpine")
         "wipeRootfs" -> l.wipe(c.argument<String>("distro") ?: "alpine")
+        "termuxPaths" -> { t.prepareShell(); t.paths() }
+        "isTermuxInstalled" -> t.isInstalled()
+        "installTermux" -> t.install()
+        "wipeTermux" -> t.wipe()
+        // --- Distro Linux aktif (Alpine/Ubuntu/Debian) ---
+        "linuxDistro" -> l.getDistro()
+        "setLinuxDistro" -> l.setDistro(c.argument<String>("distro") ?: "alpine")
+        "linuxDistros" -> l.distroNames()
+        // --- Sesi latar: foreground service + wakelock + mulai otomatis ---
+        "terminalServiceStart" -> { TerminalService.start(this); null }
+        "terminalServiceStop" -> { TerminalService.stop(this); null }
+        "terminalWakeLock" -> { TerminalService.setWakeLock(this, c.argument<Boolean>("on") == true); null }
+        "bootAutostart" -> BootReceiver.isAutostart(this)
+        "setBootAutostart" -> { BootReceiver.setAutostart(this, c.argument<Boolean>("on") == true); null }
+        // --- Akses penyimpanan HP (/sdcard) ---
+        "storageStatus" -> mapOf(
+            "enabled" to StorageAccess.isEnabled(this),
+            "fullAccess" to StorageAccess.hasFullAccess(this),
+        )
+        "setStorageEnabled" -> {
+            val on = c.argument<Boolean>("on") == true
+            StorageAccess.setEnabled(this, on)
+            if (on && !StorageAccess.hasFullAccess(this)) {
+                // Izin penuh butuh layar Pengaturan; buka sekali, hasil dicek
+                // lagi lewat storageStatus saat pengguna kembali.
+                runOnUiThread { StorageAccess.requestFullAccess(this) }
+            }
+            mapOf(
+                "enabled" to StorageAccess.isEnabled(this),
+                "fullAccess" to StorageAccess.hasFullAccess(this),
+            )
+        }
+        "requestStorageFullAccess" -> { StorageAccess.requestFullAccess(this); null }
+        // --- Termux:API (clipboard/notifikasi/baterai dari UI) ---
+        "apiClipboardGet" -> api.clipboardGet()
+        "apiClipboardSet" -> api.clipboardSet(c.argument<String>("text") ?: "")
+        "apiNotify" -> api.notify(
+            c.argument<String>("title") ?: "",
+            c.argument<String>("content") ?: "",
+        )
+        "apiBatteryStatus" -> api.batteryStatus()
+        "apiToast" -> api.toast(c.argument<String>("text") ?: "")
+        "apiVibrate" -> api.vibrate((c.argument<Number>("ms")?.toLong()) ?: 200L)
+        "apiDeviceInfo" -> api.deviceInfo()
+        // --- Intent dari widget & tombol Berhenti notifikasi ---
+        "consumeWidgetEnv" -> widgetEnvRequested.also { widgetEnvRequested = null }
+        "consumeSessionsStop" -> sessionsStopRequested.also { sessionsStopRequested = false }
         // Engine Nordix integration
         "engineStatus" -> eng.status()
         "ensureVnc" -> eng.ensureVnc(c.argument<String>("password"))

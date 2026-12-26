@@ -17,16 +17,18 @@ import java.security.MessageDigest
  * Fitur yang ditambahkan:
  * - Verifikasi SHA-256 sebelum rootfs dipasang
  * - Progress unduhan (log tiap ~2 MB)
- * - Pilihan distro (struktur siap; default Alpine)
+ * - Pilihan distro: Alpine (default), Ubuntu, Debian — semua root semu proot
  * - Wipe rootfs
+ * - Akses /sdcard lewat bind (hanya bila izin penyimpanan diberikan)
  */
 class LinuxEnv(private val ctx: Context) {
     private val rootfsBase = File(ctx.filesDir, "rootfs")
     private val tmp = File(ctx.cacheDir, "proot-tmp")
+    private val prefs = ctx.getSharedPreferences("nordix-linux", Context.MODE_PRIVATE)
 
     /** Distro aktif (default alpine). */
     @Volatile
-    var currentDistro: String = "alpine"
+    var currentDistro: String = prefs.getString("distro", "alpine") ?: "alpine"
         private set
 
     private fun rootfsDir(distro: String = currentDistro): File =
@@ -36,13 +38,43 @@ class LinuxEnv(private val ctx: Context) {
         tmp.mkdirs()
         val lib = ctx.applicationInfo.nativeLibraryDir
         val rf = rootfsDir()
+        val sdcard = sdcardGuestPath()
+        val info = DISTROS[currentDistro]
         return mapOf(
             "proot" to "$lib/libproot.so",
             "loader" to "$lib/libproot_loader.so",
             "rootfs" to rf.absolutePath,
             "tmp" to tmp.absolutePath,
             "distro" to currentDistro,
+            "distroName" to (info?.name ?: currentDistro),
+            "sdcardHost" to (sdcard?.first ?: ""),
+            "sdcardGuest" to (sdcard?.second ?: ""),
+            // Jembatan Termux:API (shim shell <-> aplikasi), di-bind ke /frost-api.
+            "apiBridge" to StorageAccess.bridgeDir(ctx).absolutePath,
         )
+    }
+
+    /**
+     * Path host/guest untuk penyimpanan bersama (lihat [StorageAccess]).
+     * Hanya di-bind bila pengguna mengaktifkan "Akses /sdcard" di menu
+     * terminal; Dart menambahkannya ke argumen proot hanya bila ada isinya.
+     */
+    fun sdcardGuestPath(): Pair<String, String>? =
+        StorageAccess.sdcardHostPath(ctx)?.let { it to StorageAccess.GUEST_PATH }
+
+    /** Daftar distro yang dikenal (kunci -> nama tampil). */
+    fun distroNames(): Map<String, String> = DISTROS.mapValues { it.value.name }
+
+    /** Distro aktif saat ini (kunci), untuk dibaca Dart lewat channel. */
+    fun getDistro(): String = currentDistro
+
+    /** Pilih distro aktif dan simpan; tidak memasang apa pun. */
+    fun setDistro(distro: String): String {
+        val info = DISTROS[distro]
+            ?: throw IllegalStateException("Distro tidak dikenal: $distro. Tersedia: ${DISTROS.keys.joinToString()}")
+        currentDistro = distro
+        prefs.edit().putString("distro", distro).apply()
+        return "${info.name} dipilih."
     }
 
     /**
@@ -62,6 +94,27 @@ class LinuxEnv(private val ctx: Context) {
                 syncAsset("scripts/sudo.sh", shim, true)
             } else if (shim.isFile && "nordix-sudo-shim" in shim.readText()) {
                 shim.delete()
+            }
+            // Untuk Ubuntu/Debian: pastikan resolv.conf dan /etc/hosts wajar.
+            val resolv = File(root, "etc/resolv.conf")
+            if (!resolv.isFile || resolv.length() == 0L) {
+                resolv.parentFile?.mkdirs()
+                resolv.writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
+            }
+            // Shim Termux:API (clipboard/notifikasi/baterai) untuk shell.
+            // Di Alpine/Ubuntu/Debian nama perintahnya sama dengan Termux:API
+            // asli agar skrip pengguna bisa dipakai apa adanya.
+            TermuxApiBridge.installShims(File(root, "usr/local/bin"))
+            // Alpine minirootfs tidak selalu membawa /etc/apk/repositories yang
+            // benar; pastikan repo resmi ada supaya `apk update` langsung jalan.
+            if (currentDistro == "alpine") {
+                val repos = File(root, "etc/apk/repositories")
+                val expected = "https://dl-cdn.alpinelinux.org/alpine/v3.20/main\n" +
+                    "https://dl-cdn.alpinelinux.org/alpine/v3.20/community\n"
+                if (!repos.isFile || repos.readText() != expected) {
+                    repos.parentFile?.mkdirs()
+                    repos.writeText(expected)
+                }
             }
         } catch (e: Exception) {
             Log.w("LinuxEnv", "Penyiapan shell gagal", e)
@@ -160,6 +213,7 @@ class LinuxEnv(private val ctx: Context) {
             }
 
             currentDistro = distro
+            prefs.edit().putString("distro", distro).apply()
             if (hadExistingRootfs) {
                 try {
                     if (!backup.deleteRecursively()) {
@@ -289,6 +343,20 @@ class LinuxEnv(private val ctx: Context) {
                 url = "https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/aarch64/alpine-minirootfs-3.20.3-aarch64.tar.gz",
                 // SHA-256 resmi: https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/aarch64/alpine-minirootfs-3.20.3-aarch64.tar.gz.sha256
                 sha256 = "041fa34a81788242df9e78fa69b97ab45b8ec47ddbf88864755610414a7bf3de"
+            ),
+            "ubuntu" to DistroInfo(
+                name = "Ubuntu 24.04 (base)",
+                // ubuntu-base resmi arm64; SHA256SUMS di folder yang sama.
+                url = "https://cdimages.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-arm64.tar.gz",
+                sha256 = "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2"
+            ),
+            "debian" to DistroInfo(
+                name = "Debian 12 (rootfs Nordix)",
+                // Debian tidak menerbitkan tarball rootfs siap pakai; berkas ini
+                // dibuat dari debootstrap resmi lalu di-host di rilis repo ini
+                // (lihat tool/build-debian-rootfs.sh). SHA diperbarui tiap rilis.
+                url = "https://github.com/v1-byte/Nordix/releases/download/rootfs-v1/debian-rootfs-arm64.tar.gz",
+                sha256 = "4b660eb660df2dc9189ad787a2dab196f7a70124e1698e02fb12aadaa55e328d"
             ),
         )
     }

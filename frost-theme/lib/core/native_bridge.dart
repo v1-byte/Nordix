@@ -64,6 +64,107 @@ class NativeBridge {
   static Future<String> wipeRootfs({String distro = 'alpine'}) async =>
       await _ch.invokeMethod('wipeRootfs', {'distro': distro}) as String;
 
+  // --- Termux (tab kedua, bootstrap resmi via proot bind) ---
+
+  /// {proot, loader, prefix, home, cache, rootfs, tmp, guestPrefix, guestHome, guestCache}
+  static Future<Map<String, String>> termuxPaths() async =>
+      Map<String, String>.from(await _ch.invokeMethod('termuxPaths'));
+
+  static Future<bool> isTermuxInstalled() async =>
+      await _ch.invokeMethod('isTermuxInstalled') as bool;
+
+  static Future<String> installTermux() async =>
+      await _ch.invokeMethod('installTermux') as String;
+
+  /// Hapus seluruh lingkungan Termux.
+  static Future<String> wipeTermux() async =>
+      await _ch.invokeMethod('wipeTermux') as String;
+
+  // --- Distro Linux aktif (Alpine/Ubuntu/Debian) ---
+
+  /// Kunci distro aktif: 'alpine', 'ubuntu', atau 'debian'.
+  static Future<String> linuxDistro() async =>
+      await _ch.invokeMethod('linuxDistro') as String;
+
+  /// Pilih distro aktif dan simpan (tidak memasang apa pun).
+  static Future<String> setLinuxDistro(String distro) async =>
+      await _ch.invokeMethod('setLinuxDistro', {'distro': distro}) as String;
+
+  /// Semua distro yang dikenal: {kunci: nama tampil}.
+  static Future<Map<String, String>> linuxDistros() async =>
+      Map<String, String>.from(await _ch.invokeMethod('linuxDistros'));
+
+  // --- Sesi latar: foreground service + wakelock + mulai otomatis ---
+
+  /// Mulai foreground service agar shell tetap hidup di latar.
+  static Future<void> terminalServiceStart() =>
+      _ch.invokeMethod('terminalServiceStart');
+
+  /// Berhentikan foreground service sesi terminal.
+  static Future<void> terminalServiceStop() =>
+      _ch.invokeMethod('terminalServiceStop');
+
+  /// Nyalakan/matikan wakelock (service harus sudah jalan).
+  static Future<void> terminalWakeLock(bool on) =>
+      _ch.invokeMethod('terminalWakeLock', {'on': on});
+
+  /// true bila "Mulai otomatis" (Termux:Boot) aktif.
+  static Future<bool> bootAutostart() async =>
+      await _ch.invokeMethod('bootAutostart') as bool;
+
+  static Future<void> setBootAutostart(bool on) =>
+      _ch.invokeMethod('setBootAutostart', {'on': on});
+
+  // --- Akses penyimpanan HP (/sdcard) ---
+
+  /// {enabled: bool, fullAccess: bool}
+  static Future<Map<String, dynamic>> storageStatus() async =>
+      Map<String, dynamic>.from(await _ch.invokeMethod('storageStatus'));
+
+  /// Aktif/nonaktifkan bind /sdcard. Mengembalikan status terbaru.
+  /// Bila diaktifkan tanpa izin penuh, layar Pengaturan dibuka sekali.
+  static Future<Map<String, dynamic>> setStorageEnabled(bool on) async =>
+      Map<String, dynamic>.from(
+          await _ch.invokeMethod('setStorageEnabled', {'on': on}));
+
+  /// Buka layar "Akses semua file" di Pengaturan Android.
+  static Future<void> requestStorageFullAccess() =>
+      _ch.invokeMethod('requestStorageFullAccess');
+
+  // --- Termux:API (clipboard/notifikasi/baterai dari UI) ---
+
+  static Future<String> apiClipboardGet() async =>
+      await _ch.invokeMethod('apiClipboardGet') as String;
+
+  static Future<String> apiClipboardSet(String text) async =>
+      await _ch.invokeMethod('apiClipboardSet', {'text': text}) as String;
+
+  static Future<String> apiNotify(String title, String content) async =>
+      await _ch.invokeMethod('apiNotify', {'title': title, 'content': content})
+          as String;
+
+  static Future<Map<String, dynamic>> apiBatteryStatus() async =>
+      Map<String, dynamic>.from(await _ch.invokeMethod('apiBatteryStatus'));
+
+  static Future<String> apiToast(String text) async =>
+      await _ch.invokeMethod('apiToast', {'text': text}) as String;
+
+  static Future<String> apiVibrate(int ms) async =>
+      await _ch.invokeMethod('apiVibrate', {'ms': ms}) as String;
+
+  static Future<Map<String, dynamic>> apiDeviceInfo() async =>
+      Map<String, dynamic>.from(await _ch.invokeMethod('apiDeviceInfo'));
+
+  // --- Intent dari widget & tombol Berhenti notifikasi ---
+
+  /// 'termux'/'alpine' bila halaman dibuka dari widget, selain itu null.
+  static Future<String?> consumeWidgetEnv() async =>
+      await _ch.invokeMethod('consumeWidgetEnv') as String?;
+
+  /// true sekali bila tombol "Berhenti" di notifikasi FGS baru ditekan.
+  static Future<bool> consumeSessionsStop() async =>
+      await _ch.invokeMethod('consumeSessionsStop') as bool;
+
   // --- Engine Nordix integration ---
 
   /// Status mesin: {prootOk, rootfsInstalled, vnc, ssh, bridgeFiles, distro, rootfsPath}

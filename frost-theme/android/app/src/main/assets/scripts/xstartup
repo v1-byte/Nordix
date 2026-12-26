@@ -1,0 +1,62 @@
+#!/bin/bash
+# ~/.vnc/xstartup — XFCE untuk Nordix
+# Dipanggil oleh TigerVNC saat sesi :1 start.
+
+unset SESSION_MANAGER
+unset DBUS_SESSION_BUS_ADDRESS
+
+export HOME="${HOME:-/home/user}"
+export USER="${USER:-user}"
+export DISPLAY="${DISPLAY:-:1}"
+export LANG="${LANG:-C.UTF-8}"
+
+export XDG_CURRENT_DESKTOP=XFCE
+export XDG_SESSION_DESKTOP=xfce
+export XDG_SESSION_TYPE=x11
+export DESKTOP_SESSION=xfce
+export XDG_CONFIG_HOME="${HOME}/.config"
+export XDG_CACHE_HOME="${HOME}/.cache"
+export XDG_DATA_HOME="${HOME}/.local/share"
+
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/runtime-${USER}}"
+mkdir -p "$XDG_RUNTIME_DIR" \
+         "$XDG_CONFIG_HOME" \
+         "$XDG_CACHE_HOME" \
+         "$XDG_DATA_HOME" \
+         "$HOME/.vnc"
+chmod 700 "$XDG_RUNTIME_DIR" 2>/dev/null || true
+
+# Hindari konflik MIT-SHM di proot
+export QT_X11_NO_MITSHM=1
+export _JAVA_AWT_WM_NONREPARENTING=1
+export XKL_XMODMAP_DISABLE=1
+export LIBGL_ALWAYS_SOFTWARE=1
+
+# Resources
+[ -r "$HOME/.Xresources" ] && xrdb "$HOME/.Xresources" 2>/dev/null || true
+[ -r "$HOME/.Xdefaults" ] && xrdb -merge "$HOME/.Xdefaults" 2>/dev/null || true
+
+# dbus session — penting untuk panel, thunar, settings daemon
+if command -v dbus-launch >/dev/null 2>&1; then
+  eval "$(dbus-launch --sh-syntax)" || true
+fi
+
+# XFCE settings daemon (background)
+if command -v xfsettingsd >/dev/null 2>&1; then
+  xfsettingsd --replace >/dev/null 2>&1 &
+fi
+
+# Fallback chain: full session → startxfce4 → xterm
+if command -v startxfce4 >/dev/null 2>&1; then
+  exec startxfce4
+elif command -v xfce4-session >/dev/null 2>&1; then
+  exec xfce4-session
+elif command -v x-session-manager >/dev/null 2>&1; then
+  exec x-session-manager
+else
+  # Last resort: something visible so VNC tidak abu-abu kosong
+  if command -v xfce4-terminal >/dev/null 2>&1; then
+    exec xfce4-terminal
+  fi
+  exec xterm -geometry 100x30+10+10 -e "echo 'XFCE tidak terpasang. Jalankan build-rootfs-full.sh'; bash"
+fi

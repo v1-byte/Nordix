@@ -1,4 +1,7 @@
 name: Build APK
+
+permissions:
+  contents: write
 on:
   push:
   workflow_dispatch:
@@ -37,3 +40,12 @@ jobs:
         with:
           name: nordix-apk
           path: frost-theme/build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.1.0 build/app/outputs/flutter-apk/app-release.apk \
+            --title "Nordix v0.1.0" \
+            --notes "APK dibangun dari commit ${GITHUB_SHA}.\n\nCatatan: signing bawaan debug sesuai konfigurasi proyek; jangan gunakan sebagai rilis production tanpa signing key resmi."

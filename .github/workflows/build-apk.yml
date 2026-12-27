@@ -56,10 +56,12 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter build apk --release --build-number="$GITHUB_RUN_NUMBER" --dart-define-from-file=env.json
+      - name: Ganti nama APK
+        run: mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/NORDIX.apk
       - uses: actions/upload-artifact@v4
         with:
           name: nordix-apk
-          path: frost-theme/build/app/outputs/flutter-apk/app-release.apk
+          path: frost-theme/build/app/outputs/flutter-apk/NORDIX.apk
 
   release:
     if: github.event_name == 'workflow_dispatch'
@@ -79,7 +81,7 @@ jobs:
         run: |
           VERSI=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' frost-theme/pubspec.yaml)
           TAG="v${VERSI}-${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" app-release.apk \
+          gh release create "$TAG" NORDIX.apk \
             --target "$GITHUB_SHA" \
             --title "Nordix $TAG" \
             --notes "APK dibangun dari commit ${GITHUB_SHA}. Ditandatangani kunci debug, bukan untuk rilis production."

@@ -19,6 +19,7 @@ import '../data/models.dart' show LogLevel;
 import '../data/port_probe.dart';
 import '../core/responsive.dart';
 import '../core/terminal_engine.dart';
+import '../state/prefs.dart';
 import '../state/providers.dart';
 import '../state/ui_state.dart';
 import 'terminal_fx.dart';
@@ -177,9 +178,17 @@ class _SecOpsConsoleState extends ConsumerState<SecOpsConsole> {
       ref.read(mapViewProvider.notifier).zoomBy(res.zoomDelta!);
     }
     _add([for (final l in res.lines) _l(l)]);
+    if (res.serverUrl != null) _setServer(res.serverUrl!);
     if (res.startScan) _startScan();
     if (res.openLinuxShell) ref.read(hubViewProvider.notifier).set(SHubView.linux);
     if (res.nativeAction != null) _runNative(res.nativeAction!);
+  }
+
+  /// Simpan alamat server lalu buat ulang sumber data agar langsung dipakai.
+  void _setServer(String url) {
+    final prefs = ref.read(sharedPrefsProvider);
+    url.isEmpty ? prefs?.remove(serverUrlKey) : prefs?.setString(serverUrlKey, url);
+    ref.invalidate(dataSourceProvider);
   }
 
   Future<void> _runNative(String action) async {
@@ -289,7 +298,11 @@ class _SecOpsConsoleState extends ConsumerState<SecOpsConsole> {
 
   void _submit(String v) {
     if (_busy) return;
-    ref.read(terminalHistoryProvider.notifier).add(v);
+    // Alamat server berisi token: jangan disimpan di riwayat.
+    final isServerCommand = RegExp(r'^\s*server(?:\s|$)', caseSensitive: false).hasMatch(v);
+    if (!isServerCommand) {
+      ref.read(terminalHistoryProvider.notifier).add(v);
+    }
     _hIdx = -1;
     _input.clear();
     _run(v);

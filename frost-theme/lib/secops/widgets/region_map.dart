@@ -58,12 +58,17 @@ const _nameMap = {
   'Australia': 'Australia',
 };
 
-/// Intensitas wilayah dari data simulasi (Eropa = rata-rata, karena tidak ada di data sumber).
+/// Intensitas wilayah (Eropa = rata-rata, karena tidak ada di data sumber).
+/// 0 bila negaranya tidak ada di data: server hanya mengirim 5 teratas.
 double intensityOf(List<NamedVal> countries, Region r) {
   final key = _nameMap[r.label];
   if (key != null) {
-    return countries.firstWhere((c) => c.name == key).val;
+    for (final c in countries) {
+      if (c.name == key) return c.val;
+    }
+    return 0;
   }
+  if (countries.isEmpty) return 0;
   return countries.map((c) => c.val).reduce((a, b) => a + b) /
       countries.length;
 }
@@ -132,10 +137,17 @@ const _isoRegion = <String, (int, double)>{
 
 double? countryValue(List<NamedVal> countries, String iso) {
   final n = _isoSim[iso];
-  if (n != null) return countries.firstWhere((c) => c.name == n).val;
+  if (n != null) {
+    for (final c in countries) {
+      if (c.name == n) return c.val;
+    }
+    return null;
+  }
   final m = _isoRegion[iso];
   if (m == null) return null;
-  return (intensityOf(countries, regions[m.$1]) + m.$2).clamp(10.0, 99.0).toDouble();
+  final base = intensityOf(countries, regions[m.$1]);
+  if (base == 0) return null;
+  return (base + m.$2).clamp(10.0, 99.0).toDouble();
 }
 
 
@@ -268,8 +280,8 @@ class _RegionMapBlockState extends ConsumerState<RegionMapBlock> {
                   builder: (_) => AlertDialog(
                     backgroundColor: P.panel,
                     content: Text(_sat
-                        ? 'Citra dan label: Esri, Maxar, dan kontributor\nLampu malam: NASA GIBS. Relief: Terrain Tiles.\nAnimasi serangan bersifat ilustrasi.'
-                        : 'Batas negara: Natural Earth\nAnimasi serangan bersifat ilustrasi.',
+                        ? 'Citra dan label: Esri, Maxar, dan kontributor\nLampu malam: NASA GIBS. Relief: Terrain Tiles.\nTitik serangan hanya dari server; lokasinya perkiraan GeoIP.'
+                        : 'Batas negara: Natural Earth\nTitik serangan hanya dari server; lokasinya perkiraan GeoIP.',
                         style: tx(11)),
                   ),
                 ),
@@ -618,7 +630,7 @@ class _DetailCard extends ConsumerWidget {
     final perMin = ref.watch(statsProvider.select((s) => s.perMin));
     final v = intensityOf(countries, r);
     final total = regions.fold<double>(0, (a, x) => a + intensityOf(countries, x));
-    final share = perMin * v / total;
+    final share = total == 0 ? 0.0 : perMin * v / total;
     final col = intensityColor(v);
     final cityHubs = hubs.where((h) => h.ri == i).toList();
     return ConstrainedBox(

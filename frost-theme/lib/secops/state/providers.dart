@@ -5,18 +5,33 @@ import '../data/models.dart';
 import '../data/remote_data_source.dart';
 import '../data/simulated_data_source.dart';
 import '../data/threat_data_source.dart';
+import 'prefs.dart';
 
-/// Pilih sumber data saat build:
+/// Alamat bawaan saat build:
 ///   flutter run --dart-define=FORGE_WS_URL=wss://host/stream
-/// Tanpa nilai itu, dipakai simulator.
+/// Perintah konsol `server <url>` didahulukan. Tanpa keduanya, dipakai simulator.
 const _wsUrl = String.fromEnvironment('FORGE_WS_URL');
+
+/// Kunci SharedPreferences untuk alamat server.
+const serverUrlKey = 'forge_ws_url';
 
 /// Satu-satunya tempat sumber data dibuat. Di test, timpa dengan override.
 final dataSourceProvider = Provider<ThreatDataSource>((ref) {
+  final saved = ref.watch(sharedPrefsProvider)?.getString(serverUrlKey);
+  final url = saved ?? _wsUrl;
+  ThreatSnapshot awal() {
+    // Server sungguhan: negara, log, dan hitungan contoh tidak boleh ikut tampil.
+    final demo = SimulatedDataSource().current;
+    return demo.copyWith(
+        countries: const [],
+        logs: const [],
+        stats: demo.stats.copyWith(attacks: 0, perMin: 0, blocked: 0, activeIps: 0));
+  }
+
   // Dibungkus FrostDataSource: trafik & log memuat data nyata perangkat/terminal.
-  final ThreatDataSource ds = FrostDataSource(_wsUrl.isEmpty
+  final ThreatDataSource ds = FrostDataSource(url.isEmpty
       ? SimulatedDataSource()
-      : RemoteDataSource(Uri.parse(_wsUrl), initial: SimulatedDataSource().current));
+      : RemoteDataSource(Uri.parse(url), initial: awal()));
   ref.onDispose(ds.dispose);
   ds.start();
   return ds;

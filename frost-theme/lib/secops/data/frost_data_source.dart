@@ -123,7 +123,7 @@ class FrostDataSource implements ThreatDataSource {
       final v = (bps * 8 / 1e6 * 10).clamp(2.0, 100.0).toDouble();
       traffic = [...traffic.sublist(0, traffic.length - 1), v];
     }
-    final logs = _events.isEmpty ? s.logs : [..._events, ...s.logs].take(s.logs.length).toList();
+    final logs = _events.isEmpty ? s.logs : [..._events, ...s.logs].take(s.logs.isEmpty ? _maxEvents : s.logs.length).toList();
     if (identical(traffic, s.traffic) && identical(logs, s.logs)) return s;
     return s.copyWith(traffic: traffic, logs: logs);
   }

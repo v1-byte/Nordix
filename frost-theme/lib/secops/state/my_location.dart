@@ -6,7 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
 /// Posisi asli perangkat (lat, lng). Null bila lokasi dimatikan, izin ditolak,
-/// atau GPS belum mendapat posisi. Hanya untuk digambar di peta.
+/// GPS belum mendapat posisi, atau posisinya palsu (mock/fake GPS).
+/// Hanya untuk digambar di peta.
 final myLocationProvider =
     NotifierProvider.autoDispose<MyLocation, (double, double)?>(MyLocation.new);
 
@@ -74,7 +75,7 @@ class MyLocation extends AutoDisposeNotifier<(double, double)?> {
         try {
           final last = await Geolocator.getLastKnownPosition();
           if (_dead) return;
-          if (last != null) state = (last.latitude, last.longitude);
+          if (last != null && !last.isMocked) state = (last.latitude, last.longitude);
         } catch (_) {}
       }
       _position ??= Geolocator.getPositionStream(
@@ -87,6 +88,12 @@ class MyLocation extends AutoDisposeNotifier<(double, double)?> {
                 accuracy: LocationAccuracy.best, distanceFilter: 0),
       ).listen(
         (p) {
+          // Fake GPS: jangan digambar sama sekali.
+          if (p.isMocked) {
+            _goodAt = null;
+            state = null;
+            return;
+          }
           // Buang titik yang jauh lebih kasar daripada titik bagus yang masih baru.
           final now = DateTime.now();
           final fresh = _goodAt != null && now.difference(_goodAt!).inSeconds < 15;

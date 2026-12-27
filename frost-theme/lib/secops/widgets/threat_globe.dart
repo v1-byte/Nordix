@@ -40,14 +40,6 @@ List<(String, List<_V>)> _parseRings(String src) {
   return out;
 }
 
-/// Kota asal/tujuan untuk animasi (ilustrasi, bukan data intelijen nyata).
-const _cities = <(double, double)>[
-  (55.7, 37.6), (39.9, 116.4), (40.7, -74.0), (51.5, -.1), (-23.5, -46.6),
-  (28.6, 77.2), (35.7, 139.7), (52.5, 13.4), (6.5, 3.4), (-33.9, 151.2),
-  (35.7, 51.4), (37.6, 127.0), (19.4, -99.1), (-26.2, 28.0), (43.7, -79.4),
-  (1.3, 103.8), (25.2, 55.3), (48.9, 2.3), (37.8, -122.4),
-];
-
 class ThreatGlobe extends StatefulWidget {
   final List<(double, double)> pins;
 
@@ -286,12 +278,11 @@ class _Painter extends CustomPainter {
       c.drawCircle(q.$1, on ? 11 : 6, _stroke(k, 1.2));
     }
 
-    // lokasi saya: hijau = GPS asli, oranye = perkiraan (Jakarta) selama GPS belum terbaca
+    // lokasi saya: hanya digambar bila GPS asli terbaca
     final me = s.widget.me;
-    final here = me ?? s.widget.pins[ThreatGlobe.myPin];
-    final hq = project(_vec(here.$1, here.$2));
-    if (hq.$2 > 0) {
-      final k = me != null ? P.green : P.orange;
+    final hq = me == null ? null : project(_vec(me.$1, me.$2));
+    if (hq != null && hq.$2 > 0) {
+      final k = P.green;
       for (var i = 0; i < 3; i++) {
         final pulse = (t * .8 + i / 3) % 1;
         c.drawCircle(hq.$1, 6 + pulse * 22, _stroke(k.withOpacity(1 - pulse), 2));
@@ -310,12 +301,9 @@ class _Painter extends CustomPainter {
     }
   }
 
-  /// Gelombang menyebar di permukaan bola dari titik-titik di seluruh dunia.
+  /// Gelombang menyebar dari titik asal serangan (hanya data server).
   void _waves(Canvas c) {
-    // Data nyata: gelombang muncul di titik asal; selain itu di kota contoh.
-    final src = s.widget.flows.isEmpty
-        ? [for (var i = 0; i < _cities.length; i += 2) _cities[i]]
-        : [for (final f in s.widget.flows.take(12)) (f.$1, f.$2)];
+    final src = {for (final f in s.widget.flows) (f.$1, f.$2)}.toList();
     for (var i = 0; i < src.length; i++) {
       final (lat, lng) = src[i];
       final v = _vec(lat, lng), la = lat * pi / 180, lo = lng * pi / 180;
@@ -340,18 +328,12 @@ class _Painter extends CustomPainter {
     }
   }
 
-  /// Arus antar kota yang menyebar ke segala arah, tanpa satu target tetap.
+  /// Arus dari asal serangan ke server (hanya data server).
   void _flows(Canvas c) {
     final real = s.widget.flows;
-    final count = real.isEmpty ? 16 : min(real.length, 40);
-    for (var i = 0; i < count; i++) {
+    for (var i = 0; i < min(real.length, 40); i++) {
       final clock = t * .22 + i * .173;
-      final rnd = Random(i * 997 + clock.floor());
-      final from = rnd.nextInt(_cities.length);
-      final to = (from + 1 + rnd.nextInt(_cities.length - 1)) % _cities.length;
-      final (aLat, aLng, bLat, bLng) = real.isEmpty
-          ? (_cities[from].$1, _cities[from].$2, _cities[to].$1, _cities[to].$2)
-          : real[i];
+      final (aLat, aLng, bLat, bLng) = real[i];
       final u = _vec(aLat, aLng);
       final w = _vec(bLat, bLng);
       final head = (clock % 1) * 1.4;

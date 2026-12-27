@@ -131,6 +131,8 @@ cat "$B/res.$id"; rm -f "$B/res.$id"
       device: deviceStatusLines(SystemStatsService.instance.last),
       engine: engineStatusLines(await EngineMonitor.instance.refresh()),
     );
+    // Jangan sampai token tercatat di log; perintah ini hanya untuk konsol SEC-OPS.
+    if (res.serverUrl != null) return 'Jalankan "server" dari konsol SEC-OPS, bukan dari shell.\n';
     FrostEvents.instance.emit(
       res.startScan ? LogLevel.waspada : LogLevel.info,
       'shell Linux: forge ${cmd.isEmpty ? 'help' : cmd}',

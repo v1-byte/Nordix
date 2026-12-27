@@ -134,3 +134,19 @@ flutter analyze
 - `test/secops/responsive_test.dart` — skala teks `rs()`, kelas layar, jumlah kolom, tinggi peta, kontras warna, area sentuh
 - `test/secops/golden_test.dart` — gauge, bar, donut, pie (font Ahem, toleransi 0,5% di `flutter_test_config.dart`)
 - `.github/workflows/ci.yml` — `flutter analyze` + `flutter test` pada tiap push/PR
+
+## Titik serangan asli (bukan simulasi)
+Titik pancar di peta hanya berasal dari server `tool/threat_server.py`, yang membaca log blokir UFW.
+Server harus punya IP publik, sertifikat TLS, dan berkas GeoLite2-City.mmdb (akun gratis MaxMind).
+
+```bash
+pip install 'websockets>=13' geoip2
+export SECOPS_TOKEN=$(openssl rand -hex 24); echo $SECOPS_TOKEN
+sudo ufw logging on
+sudo -E python3 tool/threat_server.py --log /var/log/ufw.log --db GeoLite2-City.mmdb \
+    --lat <lintang server> --lng <bujur server> --cert fullchain.pem --key privkey.pem
+```
+Lalu di konsol SEC-OPS: `server wss://nama-host:8765/?token=TOKEN` (`server off` untuk memutus).
+
+Lokasi IP adalah perkiraan GeoIP: negara umumnya benar, kota bisa meleset, dan VPN/proxy menyembunyikan asal asli.
+Penanda lokasi Anda hanya muncul bila GPS asli terbaca; posisi dari aplikasi fake GPS diabaikan.

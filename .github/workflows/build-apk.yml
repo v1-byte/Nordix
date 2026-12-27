@@ -20,6 +20,9 @@ jobs:
           channel: stable
       - run: flutter pub get
       - run: flutter test
+      - name: Test server ancaman Python
+        run: python3 -m unittest test_threat_server.py
+        working-directory: frost-theme/tool
 
   apk:
     runs-on: ubuntu-latest

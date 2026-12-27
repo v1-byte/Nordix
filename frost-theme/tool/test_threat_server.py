@@ -38,6 +38,15 @@ class T(unittest.TestCase):
         st.purge(-1)
         self.assertEqual(st.snapshot(0, 0)["stats"]["attacks"], 0)
 
+    def test_flows_indonesia_dulu(self):
+        st = s.Store(os.path.join(tempfile.mkdtemp(), "f.db"))
+        now = time.time()
+        st.add(now - 50, "1.1.1.1", "ID", "Indonesia", -6.9, 107.6, 22)
+        for _ in range(3):
+            st.add(now, "8.8.8.8", "US", "United States", 1.0, 2.0, 22)
+        self.assertEqual(st.snapshot(-6.2, 106.8)["flows"],
+                         [[-6.9, 107.6, -6.2, 106.8], [1.0, 2.0, -6.2, 106.8]])
+
 
 if __name__ == "__main__":
     unittest.main()

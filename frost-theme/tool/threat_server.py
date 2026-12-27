@@ -6,7 +6,8 @@ pip install 'websockets>=13' geoip2
 export SECOPS_TOKEN=$(openssl rand -hex 24)
 python3 threat_server.py --log /var/log/ufw.log --db GeoLite2-City.mmdb \
     --lat -6.2 --lng 106.8 --cert fullchain.pem --key privkey.pem
-Aplikasi: --dart-define=FORGE_WS_URL=wss://nama-host:8765/?token=TOKEN
+Aplikasi: ketik di konsol SEC-OPS `server wss://nama-host:8765/?token=TOKEN`
+(atau saat build: --dart-define=FORGE_WS_URL=...)
 Sertifikat harus dipercaya HP (self-signed akan ditolak).
 Catatan: token ikut tertanam di APK, jadi jangan bagikan APK itu.
 """
@@ -68,8 +69,10 @@ class Store:
                 "perMin": self.one("SELECT COUNT(*) FROM ev WHERE ts > ?", now - 60),
                 "activeIps": self.one("SELECT COUNT(DISTINCT ip) FROM ev WHERE ts > ?", now - 60),
             },
+            # Satu titik per lokasi asal (24 jam); asal Indonesia selalu ikut lebih dulu.
             "flows": [[a, b, lat, lng] for a, b in q(
-                "SELECT lat, lng FROM ev ORDER BY ts DESC LIMIT 40")],
+                "SELECT lat, lng FROM ev WHERE ts > ? GROUP BY lat, lng"
+                " ORDER BY MAX(iso = 'ID') DESC, MAX(ts) DESC LIMIT 40", (day,))],
             "logs": [{"id": 10**9 + i, "time": time.strftime("%H:%M:%S", time.localtime(t)),
                       "level": "blokir", "msg": f"Diblokir {ip} ({c}) port {p}"}
                      for i, t, ip, c, p in q(

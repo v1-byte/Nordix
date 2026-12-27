@@ -89,7 +89,7 @@ class _SatGlobeState extends State<SatGlobe> {
       'ping': widget.pingSeq,
       'ok': widget.pingOk,
       'flows': [
-        for (final f in widget.flows.take(20)) [f.$2, f.$1, f.$4, f.$3]
+        for (final f in widget.flows.take(40)) [f.$2, f.$1, f.$4, f.$3]
       ],
     });
     if (s == _sent) return;
@@ -130,6 +130,10 @@ html,body{margin:0;height:100%;background:#01040a}
 .pin{width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #27c4ff;box-sizing:border-box}
 .me{width:14px;height:14px;--c:#ff9500}
 .me.gps{--c:#27e58a}
+.src{width:10px;height:10px}
+.src i{position:absolute;inset:0;border-radius:50%;border:2px solid #ff4d4d;animation:p 1.8s linear infinite}
+.src i+i{animation-delay:.9s}
+.src b{position:absolute;inset:0;border-radius:50%;background:#ff4d4d;border:1px solid #fff;box-sizing:border-box}
 .me i{position:absolute;inset:0;border-radius:50%;border:2px solid var(--c);animation:p 1.8s linear infinite}
 .me i:nth-child(2){animation-delay:.6s}.me i:nth-child(3){animation-delay:1.2s}
 .me b{position:absolute;inset:0;border-radius:50%;background:var(--c);border:2px solid #fff;box-sizing:border-box}
@@ -177,7 +181,7 @@ const map=new maplibregl.Map({container:'m',center:[110,0],zoom:1.3,attributionC
    {id:'name',type:'raster',source:'name'}],
   sky:{'atmosphere-blend':['interpolate',['linear'],['zoom'],0,1,5,1,7,0]}}});
 const el=c=>{const d=document.createElement('div');d.className=c;return d};
-let S=null,pins=[],me=null,touched=0;
+let S=null,pins=[],me=null,srcs=[],srcKey='',touched=0;
 const world=()=>1.3+Math.log2(S?S.zoom:1);
 // busur lingkaran besar antara dua titik [lng,lat]
 function arc(a,b){const R=Math.PI/180,v=p=>[Math.cos(p[1]*R)*Math.cos(p[0]*R),Math.cos(p[1]*R)*Math.sin(p[0]*R),Math.sin(p[1]*R)],
@@ -189,10 +193,16 @@ window.setState=n=>{const o=S;S=n;
  if(!pins.length)pins=n.pins.map((p,i)=>{if(i===0)return null;const d=el('pin');
   d.onclick=()=>N.postMessage('pin:'+i);return new maplibregl.Marker({element:d}).setLngLat(p).addTo(map)});
  const here=n.me||n.pins[0];
- if(!me){const d=el('me');d.innerHTML='<i></i><i></i><i></i><b></b>';me=new maplibregl.Marker({element:d}).setLngLat(here).addTo(map)}
- me.setLngLat(here);
- if(o&&n.ping>o.ping){const d=el('hit'+(n.ok?'':' no'));d.innerHTML='<i></i>';
-  const hit=new maplibregl.Marker({element:d}).setLngLat(here).addTo(map);setTimeout(()=>hit.remove(),1600)}me.getElement().classList.toggle('gps',!!n.me);
+ // penanda lokasi saya hanya ada bila GPS asli terbaca; tidak ada posisi tebakan
+ if(n.me){if(!me){const d=el('me gps');d.innerHTML='<i></i><i></i><i></i><b></b>';me=new maplibregl.Marker({element:d}).setLngLat(n.me).addTo(map)}
+  me.setLngLat(n.me)}else if(me){me.remove();me=null}
+ if(o&&n.me&&n.ping>o.ping){const d=el('hit'+(n.ok?'':' no'));d.innerHTML='<i></i>';
+  const hit=new maplibregl.Marker({element:d}).setLngLat(n.me).addTo(map);setTimeout(()=>hit.remove(),1600)}
+ // titik pancar di lokasi asal serangan (hanya data server)
+ const key=[...new Set(n.flows.map(f=>f[0]+','+f[1]))].join(';');
+ if(key!==srcKey){srcKey=key;srcs.forEach(m=>m.remove());
+  srcs=(key?key.split(';'):[]).map(k=>{const d=el('src');d.innerHTML='<i></i><i></i><b></b>';
+   return new maplibregl.Marker({element:d}).setLngLat(k.split(',').map(Number)).addTo(map)})}
  const lines=n.flows.map(f=>arc([f[0],f[1]],[f[2],f[3]]));
  map.getSource('flow').setData({type:'FeatureCollection',features:lines.map(c=>({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:c}}))});
  map.setLayoutProperty('flow','visibility',n.waves?'none':'visible');

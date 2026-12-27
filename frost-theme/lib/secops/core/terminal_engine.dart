@@ -68,18 +68,23 @@ class CommandResult {
   /// Aksi native engine: ensureVnc | startDesktop | ensureSsh | installRootfs | wipeRootfs
   final String? nativeAction;
 
+  /// Alamat server peta yang harus disimpan; kosong = hapus, null = tidak diubah.
+  final String? serverUrl;
+
   const CommandResult(this.lines,
       {this.clear = false,
       this.startScan = false,
       this.zoomDelta,
       this.openLinuxShell = false,
-      this.nativeAction});
+      this.nativeAction,
+      this.serverUrl});
 }
 
 const _helpItems = <(String, String)>[
   ('help', 'daftar perintah ini'),
   ('status', 'status keamanan sistem'),
   ('scan', 'pindai port — menambah log & grafik'),
+  ('server', 'titik peta asli: server wss://... | server off'),
   ('map zoom in', 'perbesar peta wilayah'),
   ('map zoom out', 'perkecil peta wilayah'),
   ('engine', 'status mesin: proot, rootfs, shell, VNC, SSH'),
@@ -108,7 +113,9 @@ CommandResult runCommand(String raw,
 
   final parts = re.split(RegExp(r'\s+'));
   final cmd = parts[0];
-  final Line echo = [...terminalPrompt, Seg(raw, Colors.white)];
+  // Token server tidak ikut ditampilkan.
+  final shown = raw.replaceAll(RegExp(r'token=[^&\s]+'), 'token=***');
+  final Line echo = [...terminalPrompt, Seg(shown, Colors.white)];
 
   switch (cmd) {
     case 'clear':
@@ -139,6 +146,27 @@ CommandResult runCommand(String raw,
           Seg(' / ', P.dim),
           Seg('map zoom out', P.orange),
         ],
+      ]);
+
+    case 'server':
+      final arg = parts.length > 1 ? parts[1] : '';
+      if (arg == 'off') {
+        return CommandResult([
+          echo,
+          [Seg('[SERVER] ', P.cyan), Seg('alamat tersimpan dihapus', P.ink)],
+        ], serverUrl: '');
+      }
+      final uri = Uri.tryParse(arg);
+      if (uri != null && uri.scheme == 'wss' && uri.host.isNotEmpty) {
+        return CommandResult([
+          echo,
+          [Seg('[SERVER] ', P.cyan), Seg('menyambung ke ${uri.host} ...', P.ink)],
+        ], serverUrl: arg);
+      }
+      return CommandResult([
+        echo,
+        [Seg('pakai: ', P.dim), Seg('server wss://nama-host:8765/?token=TOKEN', P.orange)],
+        [Seg('putus: ', P.dim), Seg('server off', P.orange)],
       ]);
 
     case 'engine':

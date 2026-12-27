@@ -43,6 +43,15 @@ void main() {
     expect(body, contains('node 26'));
   });
 
+  test('server hanya menerima wss dan menyamarkan token', () {
+    final r = run('server wss://contoh.id:8765/?token=rahasia');
+    expect(r.serverUrl, 'wss://contoh.id:8765/?token=rahasia');
+    expect(out(r).join(), isNot(contains('rahasia')));
+    expect(run('server off').serverUrl, '');
+    expect(run('server ws://contoh.id:8765/?token=rahasia').serverUrl, isNull);
+    expect(run('server http://contoh.id').serverUrl, isNull);
+  });
+
   test('clear meminta layar dikosongkan tanpa baris', () {
     final r = run('clear');
     expect(r.clear, isTrue);

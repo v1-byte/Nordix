@@ -9,9 +9,13 @@ class _App {
   _App(Map<Object?, Object?> map)
       : package = map['package'] as String,
         label = map['label'] as String,
-        icon = map['icon'] as Uint8List;
+        icon = map['icon'] as Uint8List,
+        profile = map['profile'] as String?,
+        isCurrentProfile = map['isCurrentProfile'] as bool? ?? true;
   final String package, label;
   final Uint8List icon;
+  final String? profile;
+  final bool isCurrentProfile;
 }
 
 /// Daftar semua aplikasi. Dengan [pick] = true, mengembalikan nama paket
@@ -49,7 +53,9 @@ class _AppDrawerState extends State<AppDrawer> {
   @override
   Widget build(BuildContext context) {
     final query = _query.toLowerCase();
-    final apps = _cache.where((a) => a.label.toLowerCase().contains(query)).toList();
+    final apps = _cache
+        .where((a) => (!widget.pick || a.isCurrentProfile) && a.label.toLowerCase().contains(query))
+        .toList();
     return Scaffold(
       backgroundColor: skin.bg,
       appBar: AppBar(
@@ -83,17 +89,17 @@ class _AppDrawerState extends State<AppDrawer> {
                     if (widget.pick) {
                       Navigator.pop(context, app.package);
                     } else {
-                      Native.openApp(app.package);
+                      Native.openApp(app.package, profile: app.profile);
                     }
                   },
-                  onLongPress: widget.pick ? null : () => Native.appInfo(app.package),
+                  onLongPress: widget.pick ? null : () => Native.appInfo(app.package, profile: app.profile),
                   child: Column(
                     children: [
                       const SizedBox(height: 8),
                       Tile(size: 58, child: maskedIcon(app.icon)),
                       const SizedBox(height: 6),
                       Text(
-                        app.label,
+                        app.isCurrentProfile ? app.label : '${app.label}\nProfil kloning',
                         maxLines: 2,
                         textAlign: TextAlign.center,
                         overflow: TextOverflow.ellipsis,

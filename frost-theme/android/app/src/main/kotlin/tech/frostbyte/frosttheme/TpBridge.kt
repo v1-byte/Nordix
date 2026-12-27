@@ -9,11 +9,13 @@ import android.os.StatFs
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.LauncherApps
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.UserHandle
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
@@ -23,6 +25,7 @@ import java.io.ByteArrayOutputStream
 
 class TpBridge(private val act: android.app.Activity) : android.content.ContextWrapper(act) {
     private var channel: MethodChannel? = null
+    private val profileUsers = java.util.concurrent.ConcurrentHashMap<String, UserHandle>()
 
     // Aplikasi bawaan tiap pintasan (bisa diganti dengan tekan lama di tema).
     private val candidates = mapOf(
@@ -68,11 +71,9 @@ class TpBridge(private val act: android.app.Activity) : android.content.ContextW
                     act.runOnUiThread { result.success(list) }
                 }.start()
                 "icon" -> result.success(icon(arg))
-                "openApp" -> result.success(openApp(arg))
+                "openApp" -> result.success(openApp(call.arguments))
                 "open" -> result.success(open(arg))
-                "appInfo" -> result.success(
-                    start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$arg")))
-                )
+                "appInfo" -> result.success(openAppInfo(call.arguments))
                 "isDefaultHome" -> result.success(isDefaultHome())
                 else -> result.notImplemented()
             }
@@ -127,18 +128,39 @@ class TpBridge(private val act: android.app.Activity) : android.content.ContextW
     }
 
     private fun apps(): List<Map<String, Any>> {
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return packageManager.queryIntentActivities(intent, 0)
-            .filter { it.activityInfo.packageName != packageName }
-            .distinctBy { it.activityInfo.packageName }
-            .map {
-                mapOf<String, Any>(
-                    "package" to it.activityInfo.packageName,
-                    "label" to it.loadLabel(packageManager).toString(),
-                    "icon" to png(it.loadIcon(packageManager))
-                )
+        val launcher = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
+        val currentUser = android.os.Process.myUserHandle()
+        val result = mutableListOf<Map<String, Any>>()
+        profileUsers.clear()
+        for (user in launcher.profiles) {
+            val profile = user.toString()
+            profileUsers[profile] = user
+            val activities = try {
+                launcher.getActivityList(null, user)
+            } catch (_: SecurityException) {
+                emptyList()
             }
-            .sortedBy { (it["label"] as String).lowercase() }
+            activities
+                .filter { it.applicationInfo.packageName != packageName }
+                .distinctBy { it.applicationInfo.packageName }
+                .forEach { activity ->
+                    result += mapOf(
+                        "package" to activity.applicationInfo.packageName,
+                        "label" to activity.label.toString(),
+                        "icon" to png(activity.getBadgedIcon(resources.displayMetrics.densityDpi)),
+                        "profile" to profile,
+                        "isCurrentProfile" to (user == currentUser),
+                    )
+                }
+        }
+        return result.sortedBy { (it["label"] as String).lowercase() }
+    }
+
+    private fun resolveProfile(profile: String?): UserHandle? {
+        if (profile == null) return null
+        return profileUsers[profile]
+            ?: (getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps)
+                .profiles.firstOrNull { it.toString() == profile }
     }
 
     private fun resolve(kind: String): String? =
@@ -161,9 +183,41 @@ class TpBridge(private val act: android.app.Activity) : android.content.ContextW
         false
     }
 
-    private fun openApp(pkg: String): Boolean {
-        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
-        return start(intent)
+    private fun openApp(raw: Any?): Boolean {
+        val args = raw as? Map<*, *>
+        val pkg = if (raw is String) raw else args?.get("package") as? String ?: return false
+        val profile = args?.get("profile") as? String
+        if (profile == null) {
+            val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
+            return start(intent)
+        }
+        val user = resolveProfile(profile) ?: return false
+        val launcher = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
+        val activity = launcher.getActivityList(pkg, user).firstOrNull() ?: return false
+        return try {
+            launcher.startMainActivity(activity.componentName, user, null, null)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun openAppInfo(raw: Any?): Boolean {
+        val args = raw as? Map<*, *>
+        val pkg = if (raw is String) raw else args?.get("package") as? String ?: return false
+        val profile = args?.get("profile") as? String
+        if (profile == null) {
+            return start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+        }
+        val user = resolveProfile(profile) ?: return false
+        val launcher = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
+        val activity = launcher.getActivityList(pkg, user).firstOrNull() ?: return false
+        return try {
+            launcher.startAppDetailsActivity(activity.componentName, user, null, null)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun openResolved(kind: String): Boolean {

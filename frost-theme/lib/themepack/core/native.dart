@@ -27,9 +27,11 @@ class Native {
   static Future<void> save(String json) => _call<void>('save', json);
   static Future<List<Object?>?> apps() => _call<List<Object?>>('apps');
   static Future<Uint8List?> icon(String key) => _call<Uint8List>('icon', key);
-  static Future<bool> openApp(String package) async => await _call<bool>('openApp', package) ?? false;
+  static Future<bool> openApp(String package, {String? profile}) async =>
+      await _call<bool>('openApp', profile == null ? package : {'package': package, 'profile': profile}) ?? false;
   static Future<bool> open(String kind) async => await _call<bool>('open', kind) ?? false;
-  static Future<bool> appInfo(String package) async => await _call<bool>('appInfo', package) ?? false;
+  static Future<bool> appInfo(String package, {String? profile}) async =>
+      await _call<bool>('appInfo', profile == null ? package : {'package': package, 'profile': profile}) ?? false;
   static Future<bool> isDefaultHome() async => await _call<bool>('isDefaultHome') ?? false;
 
   static void onHome(VoidCallback callback) {

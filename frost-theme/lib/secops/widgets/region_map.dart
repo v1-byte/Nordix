@@ -12,9 +12,8 @@ import '../core/responsive.dart';
 import '../data/models.dart';
 import '../state/auto_ping.dart';
 import '../state/my_location.dart';
+import '../state/prefs.dart';
 import '../state/providers.dart';
-import '../state/rekam.dart';
-import '../state/signal.dart';
 import '../state/ui_state.dart';
 import 'map_fx.dart';
 import 'sat_globe.dart';
@@ -171,8 +170,21 @@ class _RegionMapBlockState extends ConsumerState<RegionMapBlock> {
   // Atribusi sumber peta tetap lewat tombol ⓘ. Tombol "Tampilkan tulisan" membukanya lagi.
   bool _showText = false;
   int? _selected;
+  static const _themeKey = 'ui.globe.theme.v1';
+  int _theme = 0;
   // Globe satelit bila WebView tersedia; globe gambar lama jadi cadangan.
   bool _sat = WebViewPlatform.instance != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _theme = (ref.read(sharedPrefsProvider)?.getInt(_themeKey) ?? 0) % globeThemes.length;
+  }
+
+  void _nextTheme() {
+    setState(() => _theme = (_theme + 1) % globeThemes.length);
+    ref.read(sharedPrefsProvider)?.setInt(_themeKey, _theme);
+  }
 
   void _satFailed() {
     setState(() => _sat = false);
@@ -220,13 +232,12 @@ class _RegionMapBlockState extends ConsumerState<RegionMapBlock> {
                 return SatGlobe(
                   pins: [for (final r in regions) (r.lat, r.lng)],
                   me: ref.watch(myLocationProvider),
-                  sinyal: ref.watch(sinyalProvider),
-                  jejak: ref.watch(rekamProvider),
                   selected: _selected,
                   zoom: view.zoom,
                   viewSeq: view.viewSeq,
                   drag: _dragOn,
                   waves: !_labels,
+                  theme: _theme,
                   flows: ref.watch(snapshotProvider.select((s) => s.flows)),
                   onSelect: _select,
                   onFail: _satFailed,
@@ -344,7 +355,8 @@ class _RegionMapBlockState extends ConsumerState<RegionMapBlock> {
           // tombol kontrol peta
           Positioned(
             left: 8,
-            top: 158,
+            // naik bila peta pendek agar tombol tema tidak terpotong
+            top: _sat ? (mapH - 236).clamp(8.0, 158.0).toDouble() : 158,
             child: Column(children: [
               _MapBtn(
                 icon: _dragOn ? Icons.pan_tool : Icons.pan_tool_outlined,
@@ -368,6 +380,14 @@ class _RegionMapBlockState extends ConsumerState<RegionMapBlock> {
                 label: _labels ? 'Ganti ke mode gelombang' : 'Ganti ke mode arus',
                 onTap: () => setState(() => _labels = !_labels),
               ),
+              if (_sat) ...[
+                const SizedBox(height: 2),
+                _MapBtn(
+                  icon: Icons.palette_outlined,
+                  label: 'Ganti tema globe, sekarang ${globeThemes[_theme]}',
+                  onTap: _nextTheme,
+                ),
+              ],
             ]),
           ),
           if (_dragOn && _showText)
@@ -390,30 +410,6 @@ class _RegionMapBlockState extends ConsumerState<RegionMapBlock> {
                 ),
               ),
             ),
-          // penanda rekaman berjalan
-          Positioned(
-            top: 40,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: Consumer(builder: (context, ref, _) {
-                final r = ref.watch(rekamProvider);
-                if (!r.aktif) return const SizedBox.shrink();
-                return GestureDetector(
-                  onTap: ref.read(rekamProvider.notifier).berhenti,
-                  child: _Glass(
-                    bg: P.tone(const Color(0xD902060B)),
-                    border: P.orange,
-                    child: Text(
-                        '● REKAM ${r.titik.length} titik${r.titik.isEmpty ? '' : '  ${r.titik.last.dbm} dBm'}  ✕',
-                        style: tx(8.5, color: Colors.white)),
-                  ),
-                );
-              }),
-            ),
-          ),
-          // detail hasil perintah "sinyal"
-          const Positioned(left: 56, right: 8, bottom: 34, child: _KartuSinyal()),
           // kartu detail wilayah terpilih
           if (_selected != null)
             Positioned(
@@ -488,40 +484,6 @@ class _RegionMapBlockState extends ConsumerState<RegionMapBlock> {
       ),
     ]);
     });
-  }
-}
-
-class _KartuSinyal extends ConsumerWidget {
-  const _KartuSinyal();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final s = ref.watch(sinyalProvider);
-    final saya = s?.saya;
-    if (s == null || saya == null) return const SizedBox.shrink();
-    final m = s.menara;
-    String koord(Titik t) => '${t.lat.toStringAsFixed(6)}, ${t.lon.toStringAsFixed(6)}';
-    return Align(
-      alignment: Alignment.bottomLeft,
-      child: GestureDetector(
-        onTap: ref.read(sinyalProvider.notifier).hapus,
-        child: _Glass(
-          bg: P.tone(const Color(0xD902060B)),
-          border: P.green,
-          child: Text(
-              [
-                '${s.label}${s.dbm == null ? '' : '  ${s.dbm} dBm'}  ✕',
-                'SAYA   ${koord(saya)}',
-                'ALT ${s.altitude?.toStringAsFixed(1) ?? '?'} m   ±${s.akurasi?.round() ?? '?'} m',
-                if (m != null) 'MENARA ${koord(m.titik)}',
-                if (m != null)
-                  '${(jarakMeter(saya, m.titik) / 1000).toStringAsFixed(2)} km  ${arahDerajat(saya, m.titik).round()}° ${mataAngin(arahDerajat(saya, m.titik))}',
-                if (s.arah != null) 'SINYAL TERKUAT ${s.arah!.round()}° ${mataAngin(s.arah!)}',
-              ].join('\n'),
-              style: tx(8.5, color: Colors.white, h: 1.4)),
-        ),
-      ),
-    );
   }
 }
 

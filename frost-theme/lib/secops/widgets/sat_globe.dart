@@ -6,11 +6,16 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../state/rekam.dart';
+import '../state/signal.dart';
+
 /// Globe satelit online (MapLibre GL JS): citra bumi asli, nama kota, dan jalan.
 class SatGlobe extends StatefulWidget {
   final List<(double, double)> pins;
   final (double, double)? me;
   final int? selected;
+  final Sinyal? sinyal;
+  final Rekaman? jejak;
   final double zoom;
   final int viewSeq;
   final bool drag, waves;
@@ -29,6 +34,8 @@ class SatGlobe extends StatefulWidget {
       required this.pins,
       required this.me,
       required this.selected,
+      this.sinyal,
+      this.jejak,
       required this.zoom,
       required this.viewSeq,
       required this.drag,
@@ -78,7 +85,24 @@ class _SatGlobeState extends State<SatGlobe> {
 
   void _push() {
     if (!_ready) return;
+    final g = widget.sinyal;
+    final j = widget.jejak;
+    // Warna titik mengikuti mutu: 0 sangat kuat ... 3 sangat lemah.
+    const mutu = ['SANGAT KUAT', 'BAGUS', 'LEMAH', 'SANGAT LEMAH'];
     final s = jsonEncode({
+      'trk': [
+        if (j != null)
+          for (final t in j.titik) [t.lon, t.lat, mutu.indexOf(mutuSinyal(t.dbm, wifi: j.wifi))]
+      ],
+      'sig': g?.saya == null
+          ? null
+          : {
+              'n': g!.seq,
+              'me': [g.saya!.lon, g.saya!.lat],
+              'tw': g.menara == null ? null : [g.menara!.titik.lon, g.menara!.titik.lat],
+              'brg': g.arah,
+              'acc': g.akurasi,
+            },
       'pins': [for (final p in widget.pins) [p.$2, p.$1]],
       'me': widget.me == null ? null : [widget.me!.$2, widget.me!.$1],
       'sel': widget.selected,
@@ -130,6 +154,8 @@ html,body{margin:0;height:100%;background:#01040a}
 .pin{width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #27c4ff;box-sizing:border-box}
 .me{width:14px;height:14px;--c:#ff9500}
 .me.gps{--c:#27e58a}
+.tower{width:18px;height:18px;background:#b46bff;border:2px solid #fff;box-sizing:border-box;transform-origin:center;border-radius:4px}
+.mine{width:16px;height:16px;border-radius:50%;background:#27e58a;border:3px solid #fff;box-sizing:border-box}
 .src{width:10px;height:10px}
 .src i{position:absolute;inset:0;border-radius:50%;border:2px solid #ff4d4d;animation:p 1.8s linear infinite}
 .src i+i{animation-delay:.9s}
@@ -189,7 +215,32 @@ function arc(a,b){const R=Math.PI/180,v=p=>[Math.cos(p[1]*R)*Math.cos(p[0]*R),Ma
  for(let i=0;i<=48;i++){const f=i/48,m=u.map((x,k)=>x+(w[k]-x)*f),l=Math.hypot(...m)||1;
   let lng=Math.atan2(m[1],m[0])/R;while(lng-prev>180)lng-=360;while(prev-lng>180)lng+=360;prev=lng;
   o.push([lng,Math.asin(m[2]/l)/R])}return o}
-window.setState=n=>{const o=S;S=n;
+// penanda & auto zoom hasil perintah "sinyal"
+let sigMarks=[],sigN=null;
+// titik sejauh d meter ke arah brg derajat dari p=[lng,lat]
+function geser(p,d,brg){const a=d/6371000,b=brg*RAD,la=p[1]*RAD,
+ la2=Math.asin(Math.sin(la)*Math.cos(a)+Math.cos(la)*Math.sin(a)*Math.cos(b)),
+ lo2=p[0]*RAD+Math.atan2(Math.sin(b)*Math.sin(a)*Math.cos(la),Math.cos(a)-Math.sin(la)*Math.sin(la2));
+ return[lo2/RAD,la2/RAD]}
+function sinyal(g){const k=g?g.n:null;if(k===sigN)return false;sigN=k;
+ sigMarks.forEach(m=>m.remove());sigMarks=[];const f=[];
+ const garis=(c,t)=>f.push({type:'Feature',properties:{t},geometry:{type:'LineString',coordinates:c}});
+ if(g){const mark=(c,p)=>sigMarks.push(new maplibregl.Marker({element:el(c)}).setLngLat(p).addTo(map));
+  mark('mine',g.me);const b=new maplibregl.LngLatBounds(g.me,g.me);
+  if(g.acc){const c=[];for(let i=0;i<=360;i+=10)c.push(geser(g.me,g.acc,i));garis(c,'acc')}
+  if(g.tw){mark('tower',g.tw);garis([g.me,g.tw],'tw');b.extend(g.tw)}
+  if(g.brg!==null){const u=geser(g.me,500,g.brg);garis([g.me,u],'brg');b.extend(u)}
+  touched=Date.now();
+  if(g.tw||g.brg!==null)map.fitBounds(b,{padding:{top:50,bottom:110,left:60,right:60},maxZoom:17,duration:2000});
+  else map.flyTo({center:g.me,zoom:16,duration:2000})}
+ map.getSource('sig').setData({type:'FeatureCollection',features:f});return !!g}
+// titik rekaman sinyal, diwarnai menurut kuatnya
+let trkN=0;
+function jejak(t){if(t.length===trkN)return;const awal=trkN===0;trkN=t.length;
+ map.getSource('trk').setData({type:'FeatureCollection',features:t.map(p=>({type:'Feature',properties:{q:p[2]},geometry:{type:'Point',coordinates:[p[0],p[1]]}}))});
+ if(t.length&&(awal||t.length%5===0)){const b=new maplibregl.LngLatBounds(t[0],t[0]);t.forEach(p=>b.extend([p[0],p[1]]));
+  touched=Date.now();map.fitBounds(b,{padding:60,maxZoom:18,duration:1500})}}
+window.setState=n=>{const o=S;S=n;jejak(n.trk);
  if(!pins.length)pins=n.pins.map((p,i)=>{if(i===0)return null;const d=el('pin');
   d.onclick=()=>N.postMessage('pin:'+i);return new maplibregl.Marker({element:d}).setLngLat(p).addTo(map)});
  const here=n.me||n.pins[0];
@@ -206,15 +257,23 @@ window.setState=n=>{const o=S;S=n;
  const lines=n.flows.map(f=>arc([f[0],f[1]],[f[2],f[3]]));
  map.getSource('flow').setData({type:'FeatureCollection',features:lines.map(c=>({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:c}}))});
  map.setLayoutProperty('flow','visibility',n.waves?'none':'visible');
+ if(sinyal(n.sig))return;
+ if(o&&o.trk.length!==n.trk.length)return;
  if(n.sel!==null&&(!o||o.sel!==n.sel))map.flyTo({center:n.sel===0?here:n.pins[n.sel],zoom:n.sel===0&&n.me?14:5});
  else if(o&&o.sel!==null&&n.sel===null)map.flyTo({center:[110,0],zoom:world()});
  else if(o&&o.seq!==n.seq)map.easeTo(n.zoom===1?{center:[110,0],zoom:world()}:{zoom:world()});
 };
 map.on('load',()=>{map.addSource('flow',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
  map.addLayer({id:'flow',type:'line',source:'flow',paint:{'line-color':'#ff9500','line-width':1.2,'line-opacity':.8,'line-dasharray':[2,2]}});
+ map.addSource('sig',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+ map.addLayer({id:'sig',type:'line',source:'sig',paint:{'line-width':2.5,
+  'line-color':['match',['get','t'],'tw','#b46bff','brg','#ffe14d','#27e58a']}});
+ map.addSource('trk',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+ map.addLayer({id:'trk',type:'circle',source:'trk',paint:{'circle-radius':6,'circle-stroke-width':1,'circle-stroke-color':'#fff',
+  'circle-color':['match',['get','q'],0,'#27e58a',1,'#ffe14d',2,'#ff9500','#ff3b4e']}});
  N.postMessage('ready');
  // orbit pelan saat globe tidak disentuh
- setInterval(()=>{if(S&&!S.drag&&S.sel===null&&map.getZoom()<3&&!map.isMoving()&&Date.now()-touched>5000){
+ setInterval(()=>{if(S&&!S.drag&&!S.sig&&!S.trk.length&&S.sel===null&&map.getZoom()<3&&!map.isMoving()&&Date.now()-touched>5000){
   const c=map.getCenter();map.easeTo({center:[c.lng+3,c.lat],duration:1000,easing:t=>t})}},1050);
 });
 // relief hanya saat cukup dekat agar HP tidak berat

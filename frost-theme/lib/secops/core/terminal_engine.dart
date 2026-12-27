@@ -94,6 +94,9 @@ const _helpItems = <(String, String)>[
   ('install-rootfs', 'unduh & pasang Alpine rootfs'),
   ('sys', 'status perangkat nyata (CPU/RAM/baterai/jaringan)'),
   ('shell', 'buka shell Linux (proot)'),
+  ('sinyal', 'cari sinyal & menara — ketik: sinyal help'),
+  ('speedtest', 'uji ping, unduh, unggah (~14 MB kuota)'),
+  ('run', 'jalankan perintah shell: run PERINTAH'),
   ('about', 'tentang AEGIS'),
   ('whoami', 'identitas & clearance'),
   ('clear', 'bersihkan terminal'),
@@ -114,7 +117,8 @@ CommandResult runCommand(String raw,
   final parts = re.split(RegExp(r'\s+'));
   final cmd = parts[0];
   // Token server tidak ikut ditampilkan.
-  final shown = raw.replaceAll(RegExp(r'token=[^&\s]+'), 'token=***');
+  final shown = raw.replaceAll(RegExp(r'token=[^&\s]+'), 'token=***').replaceFirstMapped(
+      RegExp(r'^(\s*sinyal\s+kunci\s+)\S+', caseSensitive: false), (m) => '${m[1]}***');
   final Line echo = [...terminalPrompt, Seg(shown, Colors.white)];
 
   switch (cmd) {
@@ -186,6 +190,12 @@ CommandResult runCommand(String raw,
               [Seg('data perangkat belum tersedia', P.dim)]
             ]),
       ]);
+
+    // Dijalankan oleh widget (butuh sensor dan izin); di sini hanya gema.
+    case 'sinyal':
+    case 'speedtest':
+    case 'run':
+      return CommandResult([echo]);
 
     case 'shell':
     case 'linux':

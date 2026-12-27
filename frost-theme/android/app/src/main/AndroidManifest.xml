@@ -9,6 +9,9 @@
     <!-- Penanda lokasi asli di peta SEC-OPS -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Perintah terminal "sinyal": daftar WiFi di sekitar -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <!-- Peringatan ancaman tinggi SEC-OPS (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Pemutar musik bawaan Frost -->

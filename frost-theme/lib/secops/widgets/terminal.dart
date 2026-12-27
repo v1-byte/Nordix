@@ -17,10 +17,13 @@ import '../state/auto_ping.dart';
 import '../data/frost_data_source.dart';
 import '../data/models.dart' show LogLevel;
 import '../data/port_probe.dart';
+import '../data/speed_test.dart';
+import '../state/rekam.dart';
 import '../core/responsive.dart';
 import '../core/terminal_engine.dart';
 import '../state/prefs.dart';
 import '../state/providers.dart';
+import 'signal_command.dart';
 import '../state/ui_state.dart';
 import 'terminal_fx.dart';
 
@@ -32,7 +35,8 @@ class TermLine {
 
 const _quick = [
   'help', 'status', 'scan', 'engine', 'vnc', 'desktop', 'ssh',
-  'sys', 'shell', 'install-rootfs', 'about', 'clear',
+  'sys', 'shell', 'sinyal', 'sinyal arah', 'sinyal rekam', 'sinyal stop',
+  'sinyal ekspor csv', 'speedtest', 'install-rootfs', 'about', 'clear',
 ];
 
 /// Terminal tidak menerima data lewat konstruktor: ia membaca potret terkini
@@ -56,6 +60,8 @@ class _SecOpsConsoleState extends ConsumerState<SecOpsConsole> {
   final _timers = <Timer>[];
   bool _busy = false;
   ToolRun? _tool; // alat yang sedang berjalan
+  late final _sinyal = PerintahSinyal(ref, _addProc);
+  UjiCepat? _uji;
   bool _menu = false; // daftar perintah dibuka/dilipat
   int _hIdx = -1; // posisi di riwayat saat menelusuri dengan panah; -1 = bukan menelusuri
   String _draft = '';
@@ -81,6 +87,8 @@ class _SecOpsConsoleState extends ConsumerState<SecOpsConsole> {
   @override
   void dispose() {
     _tool?.stop();
+    _sinyal.tutup();
+    _uji?.batal();
     for (final t in _timers) {
       t.cancel();
     }
@@ -180,8 +188,78 @@ class _SecOpsConsoleState extends ConsumerState<SecOpsConsole> {
     _add([for (final l in res.lines) _l(l)]);
     if (res.serverUrl != null) _setServer(res.serverUrl!);
     if (res.startScan) _startScan();
+    final kata = cmd.split(RegExp(r'\s+')).first;
+    if (kata == 'sinyal') _runSinyal(raw);
+    if (kata == 'speedtest') _runSpeed();
+    if (kata == 'run') _runShell(raw.trim().substring(3).trim());
     if (res.openLinuxShell) ref.read(hubViewProvider.notifier).set(SHubView.linux);
     if (res.nativeAction != null) _runNative(res.nativeAction!);
+  }
+
+  Future<void> _runSpeed() async {
+    final uji = _uji = UjiCepat();
+    setState(() => _busy = true);
+    _addProc([
+      [Seg('[SPEED] ', P.cyan), Seg('menguji ke Cloudflare ... (speedtest stop untuk batal)', P.ink)]
+    ]);
+    try {
+      await uji.jalankan((nama, nilai) => _addProc([
+            [Seg('  ${nama.padRight(7)}: ', P.dim), Seg(nilai, P.cyan)]
+          ]));
+      _addProc([
+        [Seg(uji.dibatalkan ? '[STOP] speedtest dibatalkan' : '[OK] speedtest selesai', P.green)]
+      ]);
+    } catch (e) {
+      _addProc([
+        [Seg('[ERR] ', P.red), Seg('speedtest gagal: $e', P.ink)]
+      ]);
+    } finally {
+      _uji = null;
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Perintah bebas di shell Alpine (proot), dibatasi 60 detik.
+  Future<void> _runShell(String perintah) async {
+    if (perintah.isEmpty) {
+      _addProc([
+        [Seg('pakai: ', P.dim), Seg('run ls -la', P.orange)]
+      ]);
+      return;
+    }
+    final run = ToolRun();
+    setState(() {
+      _busy = true;
+      _tool = run;
+    });
+    try {
+      final code = await run.start(perintah, (l) => _addProc([[Seg(l, P.ink)]]),
+          limit: const Duration(seconds: 60));
+      _addProc([
+        [
+          code == 0
+              ? Seg('[OK] selesai', P.green)
+              : Seg(code == null ? '[STOP] dihentikan / lewat 60 detik' : '[ERR] kode $code', P.red)
+        ]
+      ]);
+    } catch (e) {
+      _addProc([
+        [Seg('[ERR] ', P.red), Seg('$e', P.ink)]
+      ]);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _tool = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _runSinyal(String raw) async {
+    setState(() => _busy = true);
+    await _sinyal.jalankan(raw);
+    if (mounted) setState(() => _busy = false);
   }
 
   /// Simpan alamat server lalu buat ulang sumber data agar langsung dipakai.
@@ -297,9 +375,19 @@ class _SecOpsConsoleState extends ConsumerState<SecOpsConsole> {
   }
 
   void _submit(String v) {
+    // "sinyal stop" harus bisa dijalankan saat sapuan sedang berjalan.
+    final henti = v.trim().toLowerCase();
+    if (henti == 'sinyal stop' || henti == 'speedtest stop' || henti == 'run stop') {
+      if (henti == 'sinyal stop') _sinyal.berhenti();
+      if (henti == 'speedtest stop') _uji?.batal();
+      if (henti == 'run stop') _tool?.stop();
+      _input.clear();
+      return;
+    }
     if (_busy) return;
     // Alamat server berisi token: jangan disimpan di riwayat.
-    final isServerCommand = RegExp(r'^\s*server(?:\s|$)', caseSensitive: false).hasMatch(v);
+    final isServerCommand =
+        RegExp(r'^\s*(server|sinyal\s+kunci)(?:\s|$)', caseSensitive: false).hasMatch(v);
     if (!isServerCommand) {
       ref.read(terminalHistoryProvider.notifier).add(v);
     }
@@ -316,6 +404,14 @@ class _SecOpsConsoleState extends ConsumerState<SecOpsConsole> {
       if (!p.on || p.sent == 0 || p.sent == old?.sent) return;
       _addProc([
         [Seg(p.label, p.ms == null ? P.red : P.ink)]
+      ]);
+    });
+    // Laporan rekaman tiap 5 titik.
+    ref.listen(rekamProvider, (old, r) {
+      final n = r.titik.length;
+      if (n == 0 || n == old?.titik.length || n % 5 != 0) return;
+      _addProc([
+        [Seg('[REKAM] ', P.cyan), Seg('$n titik, terakhir ${r.titik.last.dbm} dBm', P.ink)]
       ]);
     });
     final scale = textScaleOf(context);
@@ -370,7 +466,7 @@ class _SecOpsConsoleState extends ConsumerState<SecOpsConsole> {
                       child: TextField(
                       controller: _input,
                       focusNode: _focus,
-                      readOnly: _busy,
+                      readOnly: false,
                       autocorrect: false,
                       enableSuggestions: false,
                       textCapitalization: TextCapitalization.none,
@@ -507,16 +603,16 @@ class _SecOpsConsoleState extends ConsumerState<SecOpsConsole> {
           ),
           for (final c in _quick)
             Opacity(
-              opacity: _busy ? .4 : 1,
+              opacity: _busy && c != 'sinyal stop' ? .4 : 1,
               child: Semantics(
                 button: true,
-                enabled: !_busy,
+                enabled: !_busy || c == 'sinyal stop',
                 label: 'Jalankan perintah $c',
                 excludeSemantics: true,
-                onTap: _busy ? null : () => _submit(c),
+                onTap: _busy && c != 'sinyal stop' ? null : () => _submit(c),
                 child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: _busy ? null : () => _submit(c),
+                onTap: _busy && c != 'sinyal stop' ? null : () => _submit(c),
                 // area sentuh minimal 40 px, chip visual ringkas di tengah
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 40),

@@ -25,6 +25,7 @@ class MainActivity : FlutterActivity() {
     private val heavyMethods = setOf(
         "installRootfs", "wipeRootfs", "ensureVnc", "startDesktop", "ensureSsh", "engineStatus", "setupDesktop",
         "installTermux", "wipeTermux",
+        "sinyalScan", "sinyalSample",
     )
 
     /** True setelah tombol panel ditekan, sampai dibaca Flutter. */
@@ -50,6 +51,8 @@ class MainActivity : FlutterActivity() {
 
     private var torch: Torch? = null
 
+    private var signal: SignalScanner? = null
+
     override fun onDestroy() {
         try {
             unregisterReceiver(sessionsStoppedReceiver)
@@ -57,6 +60,8 @@ class MainActivity : FlutterActivity() {
         }
         torch?.close()
         torch = null
+        signal?.stopCompass()
+        signal = null
         super.onDestroy()
     }
 
@@ -140,6 +145,8 @@ class MainActivity : FlutterActivity() {
         TermuxApiBridge.ensureWatcher(this)
         torch?.close()
         torch = Torch(this)
+        signal?.stopCompass()
+        signal = SignalScanner(this)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             // MediaPlayer dan izin ditangani di thread utama; hanya pembacaan daftar lagu di latar.
@@ -161,6 +168,23 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+    }
+
+    /** Tulis berkas teks ke folder Unduhan; Android lama memakai folder milik aplikasi. */
+    private fun simpanUnduhan(nama: String, mime: String, isi: String): String {
+        if (Build.VERSION.SDK_INT < 29) {
+            val file = java.io.File(getExternalFilesDir(null), nama)
+            file.writeText(isi)
+            return file.absolutePath
+        }
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Downloads.DISPLAY_NAME, nama)
+            put(android.provider.MediaStore.Downloads.MIME_TYPE, mime)
+        }
+        val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw java.io.IOException("Gagal membuat berkas di Unduhan")
+        contentResolver.openOutputStream(uri)!!.use { it.write(isi.toByteArray()) }
+        return "Unduhan/$nama"
     }
 
     private fun liveComponent() = ComponentName(this, ThemeWallpaperService::class.java)
@@ -314,6 +338,18 @@ class MainActivity : FlutterActivity() {
         "stopLiveWallpaper" -> { if (liveActive()) android.app.WallpaperManager.getInstance(this).clear(); null }
         "setNightMode" -> ShellRunner.run("cmd uimode night " + if (c.argument<Boolean>("dark") == true) "yes" else "no").ok
         "systemStats" -> st.read()
+        "sinyalScan" -> signal!!.scan()
+        "simpanUnduhan" -> simpanUnduhan(
+            c.argument<String>("nama")!!,
+            c.argument<String>("mime")!!,
+            c.argument<String>("isi")!!,
+        )
+        "sinyalKompas" -> if (c.argument<Boolean>("on") == true) signal!!.startCompass() else { signal!!.stopCompass(); true }
+        "sinyalSample" -> signal!!.sample(
+            c.argument<Boolean>("wifi") == true,
+            c.argument<Double>("lat"),
+            c.argument<Double>("lon"),
+        )
         "deviceInfo" -> {
             val cm = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
             mapOf(

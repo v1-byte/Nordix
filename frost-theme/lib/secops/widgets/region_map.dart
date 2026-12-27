@@ -13,6 +13,8 @@ import '../data/models.dart';
 import '../state/auto_ping.dart';
 import '../state/my_location.dart';
 import '../state/providers.dart';
+import '../state/rekam.dart';
+import '../state/signal.dart';
 import '../state/ui_state.dart';
 import 'map_fx.dart';
 import 'sat_globe.dart';
@@ -218,6 +220,8 @@ class _RegionMapBlockState extends ConsumerState<RegionMapBlock> {
                 return SatGlobe(
                   pins: [for (final r in regions) (r.lat, r.lng)],
                   me: ref.watch(myLocationProvider),
+                  sinyal: ref.watch(sinyalProvider),
+                  jejak: ref.watch(rekamProvider),
                   selected: _selected,
                   zoom: view.zoom,
                   viewSeq: view.viewSeq,
@@ -386,6 +390,30 @@ class _RegionMapBlockState extends ConsumerState<RegionMapBlock> {
                 ),
               ),
             ),
+          // penanda rekaman berjalan
+          Positioned(
+            top: 40,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: Consumer(builder: (context, ref, _) {
+                final r = ref.watch(rekamProvider);
+                if (!r.aktif) return const SizedBox.shrink();
+                return GestureDetector(
+                  onTap: ref.read(rekamProvider.notifier).berhenti,
+                  child: _Glass(
+                    bg: P.tone(const Color(0xD902060B)),
+                    border: P.orange,
+                    child: Text(
+                        '● REKAM ${r.titik.length} titik${r.titik.isEmpty ? '' : '  ${r.titik.last.dbm} dBm'}  ✕',
+                        style: tx(8.5, color: Colors.white)),
+                  ),
+                );
+              }),
+            ),
+          ),
+          // detail hasil perintah "sinyal"
+          const Positioned(left: 56, right: 8, bottom: 34, child: _KartuSinyal()),
           // kartu detail wilayah terpilih
           if (_selected != null)
             Positioned(
@@ -460,6 +488,40 @@ class _RegionMapBlockState extends ConsumerState<RegionMapBlock> {
       ),
     ]);
     });
+  }
+}
+
+class _KartuSinyal extends ConsumerWidget {
+  const _KartuSinyal();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(sinyalProvider);
+    final saya = s?.saya;
+    if (s == null || saya == null) return const SizedBox.shrink();
+    final m = s.menara;
+    String koord(Titik t) => '${t.lat.toStringAsFixed(6)}, ${t.lon.toStringAsFixed(6)}';
+    return Align(
+      alignment: Alignment.bottomLeft,
+      child: GestureDetector(
+        onTap: ref.read(sinyalProvider.notifier).hapus,
+        child: _Glass(
+          bg: P.tone(const Color(0xD902060B)),
+          border: P.green,
+          child: Text(
+              [
+                '${s.label}${s.dbm == null ? '' : '  ${s.dbm} dBm'}  ✕',
+                'SAYA   ${koord(saya)}',
+                'ALT ${s.altitude?.toStringAsFixed(1) ?? '?'} m   ±${s.akurasi?.round() ?? '?'} m',
+                if (m != null) 'MENARA ${koord(m.titik)}',
+                if (m != null)
+                  '${(jarakMeter(saya, m.titik) / 1000).toStringAsFixed(2)} km  ${arahDerajat(saya, m.titik).round()}° ${mataAngin(arahDerajat(saya, m.titik))}',
+                if (s.arah != null) 'SINYAL TERKUAT ${s.arah!.round()}° ${mataAngin(s.arah!)}',
+              ].join('\n'),
+              style: tx(8.5, color: Colors.white, h: 1.4)),
+        ),
+      ),
+    );
   }
 }
 

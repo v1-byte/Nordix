@@ -37,6 +37,23 @@ class NativeBridge {
   static Future<String> mulaiAktivasi(int warna) async =>
       await _ch.invokeMethod('mulaiAktivasi', {'warna': warna}) as String;
 
+  /// {operator, cells: [...], wifi: [...], cellError}
+  static Future<Map<String, dynamic>> sinyalScan() async =>
+      Map<String, dynamic>.from(await _ch.invokeMethod('sinyalScan'));
+
+  /// Nyalakan/matikan kompas; false bila HP tidak punya sensornya.
+  static Future<bool> sinyalKompas(bool on) async =>
+      await _ch.invokeMethod('sinyalKompas', {'on': on}) as bool;
+
+  /// {heading, dbm}
+  static Future<Map<String, dynamic>> sinyalSample({required bool wifi, double? lat, double? lon}) async =>
+      Map<String, dynamic>.from(
+          await _ch.invokeMethod('sinyalSample', {'wifi': wifi, 'lat': lat, 'lon': lon}));
+
+  /// Mengembalikan lokasi berkas yang ditulis.
+  static Future<String> simpanUnduhan(String nama, String mime, String isi) async =>
+      await _ch.invokeMethod('simpanUnduhan', {'nama': nama, 'mime': mime, 'isi': isi}) as String;
+
   /// entries: [{resource, type, value}] -> dibuat jadi fabricated overlay.
   static Future<String> applyOverlay(String name, List<Map<String, dynamic>> entries) async =>
       await _ch.invokeMethod('applyOverlay', {'name': name, 'entries': entries}) as String;

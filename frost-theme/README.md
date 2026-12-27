@@ -6,7 +6,7 @@ Target awal: Realme C53, Android 15 (Realme UI 6.0).
 
 **S-Terminal** menyediakan shell Linux proot dengan tombol Esc/Ctrl/Alt/Tab/panah dan **FORGE SEC-OPS** (peta ancaman, grafik, konsol `status`/`scan`/`map zoom`). Menekan tab S-Terminal membuka SEC-OPS; perintah `shell` membuka shell Linux. Di shell Linux tersedia perintah `forge` (`forge status`, `forge scan`, `forge map zoom in`, `forge help`). Lihat `docs/SECOPS.md`.
 
-Mesin Linux dari Nordix (tanpa UI) ada di `engine/`, lihat `engine/README.md`. Rencana distro Linux ada di `docs/TAHAP.md`.
+Mesin Linux ada di `EngineController.kt`, `LinuxEnv.kt`, dan `android/app/src/main/assets/scripts/`. Rencana distro Linux ada di `docs/TAHAP.md`.
 
 ## Build APK dari clone bersih
 

@@ -52,7 +52,7 @@ class BootReceiver : BroadcastReceiver() {
                 val scripts = bootDir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }
                 if (!scripts.isNullOrEmpty()) {
                     val log = File(context.cacheDir, "boot-termux.log")
-                    val cmd = scripts.joinToString(" && ") { "'${paths["guestHome"]}/.boot/${it.name}'" }
+                    val cmd = scripts.joinToString("; ") { "'${paths["guestHome"]}/.boot/${it.name}'" }
                     runProot(context, paths, cmd, log)
                 }
             }
@@ -71,7 +71,7 @@ class BootReceiver : BroadcastReceiver() {
                 val scripts = bootDir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }
                 if (!scripts.isNullOrEmpty()) {
                     val log = File(context.cacheDir, "boot-linux.log")
-                    val cmd = scripts.joinToString(" && ") { "'/root/.boot/${it.name}'" }
+                    val cmd = scripts.joinToString("; ") { "'/root/.boot/${it.name}'" }
                     runProot(context, paths, cmd, log)
                 }
             }
@@ -130,8 +130,10 @@ class BootReceiver : BroadcastReceiver() {
         pb.environment()["PROOT_TMP_DIR"] = paths["tmp"] ?: context.cacheDir.absolutePath
         pb.redirectErrorStream(true)
         pb.redirectOutput(ProcessBuilder.Redirect.appendTo(log))
+        // Sengaja tanpa waitFor(): broadcast punya batas waktu, sedangkan skrip boot
+        // boleh berjalan lama. Proses dijaga hidup oleh TerminalService.
         try {
-            pb.start().waitFor()
+            pb.start()
         } catch (e: Exception) {
             Log.w(TAG, "Proot boot gagal", e)
         }

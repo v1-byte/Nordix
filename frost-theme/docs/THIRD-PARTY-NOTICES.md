@@ -40,6 +40,13 @@ berlaku dan teksnya disertakan di bawah / di lokasi yang disebut.
   yang diunduh/di bundel seperti sebelumnya; Alpine dilisensikan di bawah
   **MIT** (lihat <https://gitlab.alpinelinux.org/alpine/infra/alpine-toolkit>).
 
+## Debian 12 (rootfs di dalam APK)
+
+- `assets/debian-rootfs.bin` dibuat dengan debootstrap dari repo resmi Debian bookworm.
+- Tiap paket memakai lisensinya sendiri (banyak di antaranya GPL); teksnya ada di
+  `/usr/share/doc/<paket>/copyright` di dalam rootfs.
+- Kode sumber: <https://sources.debian.org/>. Cara membangun: `tool/build-debian-rootfs.sh`.
+
 ## Flutter & plugin
 
 - Flutter SDK (BSD-3-Clause), `xterm`, `flutter_pty`, dan plugin lain

@@ -356,7 +356,7 @@ class LinuxEnv(private val ctx: Context) {
                 // dibuat dari debootstrap resmi lalu di-host di rilis repo ini
                 // (lihat tool/build-debian-rootfs.sh). SHA diperbarui tiap rilis.
                 url = "https://github.com/v1-byte/Nordix/releases/download/rootfs-v1/debian-rootfs-arm64.tar.gz",
-                sha256 = "4b660eb660df2dc9189ad787a2dab196f7a70124e1698e02fb12aadaa55e328d"
+                sha256 = "aff24a95a0d2bd08cc7ffe9b9c47129cc2d510def3ceea3350cd5ce717aeab80"
             ),
         )
     }

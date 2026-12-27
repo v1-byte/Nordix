@@ -71,3 +71,16 @@ Tombol **Kembalikan ke bawaan** menghapus semua overlay buatan aplikasi. Jika ta
 ## Release signing
 
 Konfigurasi saat ini menggunakan debug signing untuk memudahkan build awal. Jangan distribusikan APK ini sebagai release publik. Untuk rilis, buat signing key sendiri, simpan kredensial di luar repository, lalu tambahkan konfigurasi signing release yang aman.
+
+## Kunci tanda tangan untuk CI
+
+Tanpa kunci tetap, tiap build CI memakai kunci acak sehingga APK baru tidak bisa menimpa yang lama.
+Buat sekali (simpan berkasnya baik-baik, jangan di-commit):
+
+```bash
+keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
+  -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+base64 -w0 debug.keystore
+```
+
+Tempel hasil base64 ke GitHub: Settings > Secrets and variables > Actions > `DEBUG_KEYSTORE_BASE64`.

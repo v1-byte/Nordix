@@ -31,7 +31,6 @@ Untuk panduan setup Android, izin Shizuku, dan troubleshooting, lihat [`frost-th
 - `frost-theme/lib/auth/` — layar Login/Daftar dan Beranda Nordix (aset di `frost-theme/assets/nordix/`)
 - `frost-theme/lib/` — UI Flutter (S-Terminal, Desktop, Pengaturan, SEC-OPS)
 - `frost-theme/android/` — embedding Flutter + Kotlin native (Shizuku, overlay, proot, stats)
-- `frost-theme/engine/` — (opsional) mesin Nordix lengkap dari ZIP lama
 
 **Status:** kerangka awal; build dan fungsi aplikasi belum diverifikasi penuh di perangkat fisik.
 

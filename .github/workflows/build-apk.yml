@@ -1,11 +1,26 @@
 name: Build APK
 
 permissions:
-  contents: write
+  contents: read
+
 on:
   push:
   workflow_dispatch:
+
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frost-theme
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter test
+
   apk:
     runs-on: ubuntu-latest
     defaults:
@@ -30,22 +45,54 @@ jobs:
           if [ -n "$KEYSTORE" ]; then
             mkdir -p ~/.android
             echo "$KEYSTORE" | base64 -d > ~/.android/debug.keystore
+          else
+            echo "::warning::DEBUG_KEYSTORE_BASE64 kosong. APK ditandatangani kunci acak dan tidak bisa menimpa versi sebelumnya (lihat docs/SETUP.md)."
           fi
       - run: chmod +x android/gradlew
       - run: bash tool/setup.sh
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
-      - run: flutter build apk --release --dart-define-from-file=env.json
+      - run: flutter build apk --release --build-number="$GITHUB_RUN_NUMBER" --dart-define-from-file=env.json
       - uses: actions/upload-artifact@v4
         with:
           name: nordix-apk
           path: frost-theme/build/app/outputs/flutter-apk/app-release.apk
 
-      - name: Publish GitHub Release
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          GH_TOKEN: ${{ github.token }}
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [test, apk]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: nordix-apk
+
+      - name: Publish rilis APK
         run: |
-          gh release create v0.1.0 build/app/outputs/flutter-apk/app-release.apk \
-            --title "Nordix v0.1.0" \
-            --notes "APK dibangun dari commit ${GITHUB_SHA}.\n\nCatatan: signing bawaan debug sesuai konfigurasi proyek; jangan gunakan sebagai rilis production tanpa signing key resmi."
+          VERSI=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' frost-theme/pubspec.yaml)
+          TAG="v${VERSI}-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" app-release.apk \
+            --target "$GITHUB_SHA" \
+            --title "Nordix $TAG" \
+            --notes "APK dibangun dari commit ${GITHUB_SHA}. Ditandatangani kunci debug, bukan untuk rilis production."
+
+      # Unduhan cadangan Debian di LinuxEnv.kt menunjuk ke rilis ini.
+      - name: Publish rootfs Debian (sekali saja)
+        run: |
+          if gh release view rootfs-v1 >/dev/null 2>&1; then
+            echo "rootfs-v1 sudah ada"
+            exit 0
+          fi
+          cp frost-theme/android/app/src/main/assets/debian-rootfs.bin debian-rootfs-arm64.tar.gz
+          SHA=$(sha256sum debian-rootfs-arm64.tar.gz | cut -d' ' -f1)
+          grep -q "$SHA" frost-theme/android/app/src/main/kotlin/tech/frostbyte/frosttheme/LinuxEnv.kt \
+            || { echo "::error::SHA rootfs tidak sama dengan LinuxEnv.kt"; exit 1; }
+          gh release create rootfs-v1 debian-rootfs-arm64.tar.gz \
+            --target "$GITHUB_SHA" --latest=false \
+            --title "Rootfs Debian 12 (arm64)" \
+            --notes "Rootfs yang juga dibundel di APK."

@@ -27,6 +27,8 @@ class SatGlobe extends StatefulWidget {
   /// Nomor urut balasan ping dan apakah dibalas.
   final int pingSeq;
   final bool pingOk;
+  /// Panel teks intel; dimatikan saat overlay Flutter tampil.
+  final bool hudText;
 
   /// Dipanggil bila peta tidak bisa dimuat (offline / CDN diblokir).
   final VoidCallback onFail;
@@ -45,7 +47,8 @@ class SatGlobe extends StatefulWidget {
       required this.onFail,
       this.theme = 0,
       this.pingSeq = 0,
-      this.pingOk = false});
+      this.pingOk = false,
+      this.hudText = true});
 
   @override
   State<SatGlobe> createState() => _SatGlobeState();
@@ -136,6 +139,7 @@ class _SatGlobeState extends State<SatGlobe> {
       'theme': widget.theme,
       'ping': widget.pingSeq,
       'ok': widget.pingOk,
+      'text': widget.hudText,
       'flows': [
         for (final f in widget.flows.take(40)) [f.$2, f.$1, f.$4, f.$3]
       ],
@@ -182,7 +186,19 @@ html,body{margin:0;height:100%;background:#01040a}
 .hit{width:20px;height:20px}.hit i{display:block;width:100%;height:100%;border-radius:50%;border:2px solid var(--sig,#35c8ff);box-sizing:border-box;animation:h 1.6s ease-out forwards}
 .hit.no i{border-color:#ff3b4e}
 @keyframes h{to{transform:scale(8);opacity:0}}
-</style></head><body><canvas id="stars"></canvas><div id="m"></div><script>
+#hud{position:fixed;inset:0;pointer-events:none;overflow:hidden;font:9px monospace;color:#8feaff}
+.c{position:absolute;width:22px;height:22px;border:0 solid #27c4ff}
+#ret{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px;border:1px solid #27c4ff66;border-radius:50%}
+#ret:before,#ret:after{content:'';position:absolute;left:21px;top:-10px;width:1px;height:64px;background:#27c4ff44}
+#ret:after{transform:rotate(90deg)}
+#sweep{position:absolute;left:50%;top:50%;width:94vmin;height:94vmin;margin:-47vmin;border-radius:50%;border:1px solid #27c4ff26;background:conic-gradient(#27c4ff26,transparent 70deg,transparent);animation:r 7s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}
+#info{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);white-space:pre;text-align:center;line-height:1.5;padding:4px 8px;background:#02080ecc;border:1px solid #27c4ff59}
+#mode{position:fixed;right:8px;top:46%;min-width:52px;min-height:36px;font:bold 9px monospace;color:#8feaff;background:#02080ecc;border:1px solid #27c4ff80;z-index:10}
+</style></head><body><canvas id="stars"></canvas><div id="m"></div><div id="hud"><div id="sweep"></div><div id="ret"></div>
+<div class="c" style="left:4px;top:4px;border-width:2px 0 0 2px"></div><div class="c" style="right:4px;top:4px;border-width:2px 2px 0 0"></div>
+<div class="c" style="left:4px;bottom:4px;border-width:0 0 2px 2px"></div><div class="c" style="right:4px;bottom:4px;border-width:0 2px 2px 0"></div>
+<div id="info">MEMUAT…</div></div><button id="mode">SAT</button><script>
 function stars(){const c=document.getElementById('stars'),w=c.width=innerWidth,h=c.height=innerHeight,x=c.getContext('2d');
  for(let i=0;i<w*h/900;i++){x.fillStyle='rgba(215,230,255,'+(.15+Math.random()*.75)+')';
   const r=Math.random()<.04?1.3:.6;x.beginPath();x.arc(Math.random()*w,Math.random()*h,r,0,7);x.fill()}}
@@ -224,7 +240,21 @@ const map=new maplibregl.Map({container:'m',center:[110,0],zoom:base(),attributi
    {id:'name',type:'raster',source:'name'}],
   sky:{'atmosphere-blend':['interpolate',['linear'],['zoom'],0,1,5,1,7,0]}}});
 const el=c=>{const d=document.createElement('div');d.className=c;return d};
-let S=null,pins=[],me=null,touched=0;
+let S=null,pins=[],me=null,touched=0,lines=[];
+const $=i=>document.getElementById(i);
+const ll=(lat,lng)=>{const x=(lng%360+540)%360-180;return Math.abs(lat).toFixed(2)+(lat<0?'S':'N')+' '+Math.abs(x).toFixed(2)+(x<0?'W':'E')};
+function hud(){if(!S)return;$('info').style.display=S.text?'':'none';
+ const f=S.flows,c=map.getCenter(),src=new Set(f.map(x=>x[0]+','+x[1])).size;
+ $('info').textContent=(f.length?'JALUR SERANGAN '+f.length+' · SUMBER '+src:'TIDAK ADA JALUR SERANGAN')+
+  f.slice(0,2).map(x=>'\n'+ll(x[1],x[0])+' → '+ll(x[3],x[2])).join('')+
+  '\n'+ll(c.lat,c.lng)+' · Z'+map.getZoom().toFixed(1)+' · '+new Date().toISOString().slice(11,19)+' UTC'}
+const MODES=[['SAT',''],['TAKTIS','saturate(.2) brightness(.65) contrast(1.3)'],['MALAM','sepia(1) hue-rotate(60deg) saturate(2.5) brightness(.75)']];
+let mode=0;
+$('mode').onclick=()=>{mode=(mode+1)%MODES.length;$('mode').textContent=MODES[mode][0];map.getCanvas().style.filter=MODES[mode][1]};
+function grid(){const L=[],line=(c,e)=>L.push({type:'Feature',properties:{e},geometry:{type:'LineString',coordinates:c}});
+ for(let x=-180;x<180;x+=30)line(Array.from({length:33},(_,i)=>[x,i*5-80]),0);
+ for(let y=-60;y<=60;y+=30)line(Array.from({length:73},(_,i)=>[i*5-180,y]),y===0?1:0);
+ return{type:'FeatureCollection',features:L}}
 const world=()=>base()+Math.log2(S?S.zoom:1);
 // ---- animasi sinyal di atas bumi ----
 // warna tema: [sinyal, inti]. Urutan sama dengan globeThemes di Dart.
@@ -327,12 +357,25 @@ window.setState=n=>{const o=S;S=n;
  if(o&&n.me&&n.ping>o.ping){const d=el('hit'+(n.ok?'':' no'));d.innerHTML='<i></i>';
   const hit=new maplibregl.Marker({element:d}).setLngLat(n.me).addTo(map);setTimeout(()=>hit.remove(),1600)}
  arcs=n.flows.slice(0,20).map(f=>arc([f[0],f[1]],[f[2],f[3]]));
+ const flowSource=map.getSource('flow');if(flowSource)flowSource.setData({type:'FeatureCollection',features:arcs.map(c=>({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:c}}))});
+ hud();
  if(n.sel!==null&&(!o||o.sel!==n.sel))map.flyTo({center:n.sel===0?here:n.pins[n.sel],zoom:n.sel===0&&n.me?14:5});
  else if(o&&o.sel!==null&&n.sel===null)map.flyTo({center:[110,0],zoom:world()});
  else if(o&&o.seq!==n.seq)map.easeTo(n.zoom===1?{center:[110,0],zoom:world()}:{zoom:world()});
 };
 let loaded=false;
 map.on('load',()=>{loaded=true;
+ map.addSource('flow',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+ map.addLayer({id:'flow',type:'line',source:'flow',paint:{'line-color':'#ff6a2a','line-width':1.3,'line-opacity':.9}});
+ map.addLayer({id:'glow',type:'line',source:'flow',paint:{'line-color':'#ff3b1f','line-width':6,'line-blur':5,'line-opacity':.5}},'flow');
+ map.addSource('grid',{type:'geojson',data:grid()});
+ map.addLayer({id:'grid',type:'line',source:'grid',paint:{'line-color':'#27c4ff','line-width':['case',['==',['get','e'],1],1.2,.5],'line-opacity':.28}},'glow');
+ map.addSource('dot',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+ map.addLayer({id:'dot',type:'circle',source:'dot',paint:{'circle-radius':3,'circle-color':'#fff','circle-stroke-color':'#ff6a2a','circle-stroke-width':2}});
+ let t=0;setInterval(()=>{if(document.hidden||!S)return;t++;
+  const source=map.getSource('dot');if(!source)return;
+  source.setData({type:'FeatureCollection',features:arcs.map((c,i)=>({type:'Feature',properties:{},geometry:{type:'Point',coordinates:c[(t+i*7)%c.length]}}))})},100);
+ setInterval(hud,1000);map.on('moveend',hud);
  N.postMessage('ready');
  // orbit pelan saat globe tidak disentuh
  setInterval(()=>{if(S&&!S.drag&&S.sel===null&&map.getZoom()<3&&!map.isMoving()&&Date.now()-touched>5000){

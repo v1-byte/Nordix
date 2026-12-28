@@ -241,6 +241,7 @@ class _RegionMapBlockState extends ConsumerState<RegionMapBlock> {
                   flows: ref.watch(snapshotProvider.select((s) => s.flows)),
                   onSelect: _select,
                   onFail: _satFailed,
+                  hudText: !_showText,
                   pingSeq: ping.sent,
                   pingOk: ping.ms != null,
                 );

@@ -31,7 +31,7 @@ class FrostThemeApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Frost Theme',
+        title: 'Nordix',
         navigatorKey: navigatorKey,
         builder: (_, child) => TileListener(child: child!),
         debugShowCheckedModeBanner: false,

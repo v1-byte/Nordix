@@ -156,7 +156,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         const Card(
           child: ListTile(
-            title: Text('Frost Theme 0.1.0'),
+            title: Text('Nordix 0.1.0'),
             subtitle: Text(
               'Frostbyte Technologies · frostbyte.tech\nInnovate • Build • Connect',
             ),
@@ -166,7 +166,7 @@ class _SettingsPageState extends State<SettingsPage> {
           child: ListTile(
             leading: const Icon(Icons.power_settings_new),
             title: const Text('Matikan launcher'),
-            subtitle: const Text('Tutup aplikasi Frost Theme'),
+            subtitle: const Text('Tutup aplikasi Nordix'),
             onTap: () => matikanLauncher(context),
           ),
         ),
@@ -174,7 +174,7 @@ class _SettingsPageState extends State<SettingsPage> {
           child: ListTile(
             leading: const Icon(Icons.add_box_outlined),
             title: const Text('Tombol di panel notifikasi'),
-            subtitle: const Text('Tambahkan "Frost Menu" ke Pengaturan Cepat'),
+            subtitle: const Text('Tambahkan "Nordix Menu" ke Pengaturan Cepat'),
             onTap: () async {
               final messenger = ScaffoldMessenger.of(context);
               var asked = false;
@@ -183,7 +183,7 @@ class _SettingsPageState extends State<SettingsPage> {
               } catch (_) {}
               if (!asked) {
                 messenger.showSnackBar(const SnackBar(
-                  content: Text('Tarik panel, ketuk edit, lalu seret "Frost Menu" ke atas.'),
+                  content: Text('Tarik panel, ketuk edit, lalu seret "Nordix Menu" ke atas.'),
                 ));
               }
             },

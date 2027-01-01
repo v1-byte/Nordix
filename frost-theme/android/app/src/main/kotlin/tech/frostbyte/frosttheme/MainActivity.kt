@@ -60,7 +60,7 @@ class MainActivity : FlutterActivity() {
         runOnUiThread {
             getSystemService(StatusBarManager::class.java).requestAddTileService(
                 ComponentName(this, FrostTileService::class.java),
-                "Frost Menu",
+                "Nordix Menu",
                 Icon.createWithResource(this, R.drawable.ic_frost_tile),
                 mainExecutor,
             ) {}

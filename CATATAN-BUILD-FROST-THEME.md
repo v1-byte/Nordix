@@ -1,4 +1,4 @@
-# Catatan Build Frost Theme
+# Catatan Build Nordix
 
 ## Status saat ini
 

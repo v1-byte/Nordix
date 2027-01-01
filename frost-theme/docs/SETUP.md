@@ -23,9 +23,10 @@ flutter pub get
 flutter analyze
 flutter test
 flutter build apk --release
+cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/nordix.apk
 ```
 
-APK ada di `build/app/outputs/flutter-apk/app-release.apk`.
+APK Nordix ada di `build/app/outputs/flutter-apk/nordix.apk`.
 
 ### Apa yang dilakukan setup
 

@@ -1,8 +1,8 @@
-# Nordix / Frost Theme
+# Nordix
 
-Linux-style environment on Android + **Frost Theme** (Flutter).
+Linux-style environment on Android, powered by Flutter.
 
-## Frost Theme (main app)
+## Nordix (main app)
 
 Terminal Linux (proot) dan FORGE SEC-OPS dalam satu APK.
 
@@ -18,9 +18,10 @@ flutter pub get
 flutter analyze
 flutter test
 flutter build apk --release
+cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/nordix.apk
 ```
 
-APK hasil build berada di `build/app/outputs/flutter-apk/app-release.apk`.
+APK hasil build tersedia sebagai `build/app/outputs/flutter-apk/nordix.apk`.
 
 `tool/setup.sh` hanya mengambil file Gradle wrapper yang belum ada dari scaffold Flutter sementara. Skrip tidak menjalankan `flutter create .` pada source proyek dan tidak menimpa konfigurasi Android, Manifest, atau kode Kotlin. File `android/local.properties` berisi lokasi SDK lokal, dibuat oleh Flutter saat build dan tidak boleh di-commit.
 

@@ -8,7 +8,7 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
-/** Tombol "Frost Menu" di Pengaturan Cepat: membuka menu matikan launcher. */
+/** Tombol "Nordix Menu" di Pengaturan Cepat: membuka menu matikan launcher. */
 @TargetApi(24)
 class FrostTileService : TileService() {
     override fun onStartListening() {

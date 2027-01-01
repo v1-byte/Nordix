@@ -43,7 +43,7 @@
     </queries>
 
     <application
-        android:label="Frost Theme"
+        android:label="Nordix"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:extractNativeLibs="true"
@@ -73,7 +73,7 @@
         <!-- Tombol di panel Pengaturan Cepat (pengguna menambahkannya sendiri) -->
         <service
             android:name=".FrostTileService"
-            android:label="Frost Menu"
+            android:label="Nordix Menu"
             android:icon="@drawable/ic_frost_tile"
             android:exported="true"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">

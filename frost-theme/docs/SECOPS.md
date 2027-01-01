@@ -2,8 +2,8 @@
 
 Port dari dashboard HTML/React "FORGE SEC-OPS" ke Dart/Flutter. Data tetap simulasi.
 
-> Modul ini sekarang bagian dari aplikasi Frost Theme (tab **S-Terminal** membuka SEC-OPS lebih dulu). Langkah `flutter create`,
-> izin INTERNET/POST_NOTIFICATIONS dan `queries` sudah diurus di proyek Frost (lihat `docs/SETUP.md`).
+> Modul ini sekarang bagian dari aplikasi Nordix (tab **S-Terminal** membuka SEC-OPS lebih dulu). Langkah `flutter create`,
+> izin INTERNET/POST_NOTIFICATIONS dan `queries` sudah diurus di proyek Nordix (lihat `docs/SETUP.md`).
 > Path di bawah relatif terhadap `lib/secops/` (kode) dan akar proyek (aset, `tool/`, `test/secops/`).
 
 ## Struktur

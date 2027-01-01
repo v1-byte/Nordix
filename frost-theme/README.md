@@ -1,4 +1,4 @@
-# Frost Theme
+# Nordix
 
 Terminal Linux (proot) dalam satu APK. Flutter untuk UI, Kotlin untuk akses sistem (Shizuku, overlay, proot).
 
@@ -18,9 +18,10 @@ flutter pub get
 flutter analyze
 flutter test
 flutter build apk --release
+cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/nordix.apk
 ```
 
-APK release dibuat di `build/app/outputs/flutter-apk/app-release.apk`. Setup hanya perlu dijalankan saat clone tidak memiliki Gradle wrapper; skrip mengambil wrapper dari scaffold sementara dan tidak menjalankan `flutter create .` pada proyek ini. File Android lokal seperti `android/local.properties` tidak di-commit.
+APK release bernama `nordix.apk` tersedia di `build/app/outputs/flutter-apk/nordix.apk`. Setup hanya perlu dijalankan saat clone tidak memiliki Gradle wrapper; skrip mengambil wrapper dari scaffold sementara dan tidak menjalankan `flutter create .` pada proyek ini. File Android lokal seperti `android/local.properties` tidak di-commit.
 
 Untuk detail izin Shizuku, integrasi native, dan troubleshooting, lihat `docs/SETUP.md` dan `docs/ARSITEKTUR.md`.
 

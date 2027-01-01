@@ -29,7 +29,7 @@ object ShellRunner {
     fun run(cmd: String): Result {
         check(Shizuku.pingBinder()) { "Shizuku tidak aktif. Mulai Shizuku dulu." }
         check(Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
-            "Izin Shizuku belum diberikan ke Frost Theme."
+            "Izin Shizuku belum diberikan ke Nordix."
         }
 
         val process = try {

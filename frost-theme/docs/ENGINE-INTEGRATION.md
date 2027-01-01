@@ -1,8 +1,8 @@
-# Integrasi Engine Nordix → Frost Theme
+# Integrasi Engine Nordix
 
 ## Pendekatan
 
-Frost Theme **tidak** menyalin seluruh service `com.linuxphone.os` (agar tidak bentrok package & Flutter Application).
+Nordix **tidak** menyalin seluruh service `com.linuxphone.os` (agar tidak bentrok package & Flutter Application).
 
 Sebagai gantinya dipakai **EngineController** ringan di package `tech.frostbyte.frosttheme`:
 

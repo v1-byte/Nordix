@@ -143,7 +143,7 @@ class NativeBridge {
   /// Menutup aplikasi. false bila Frost masih launcher bawaan (tidak ditutup).
   static Future<bool> exitLauncher() async => await _ch.invokeMethod('exitLauncher') as bool;
 
-  /// true sekali bila tombol "Frost Menu" di panel baru saja ditekan.
+  /// true sekali bila tombol "Nordix Menu" di panel baru saja ditekan.
   static Future<bool> consumeMenuRequest() async => await _ch.invokeMethod('consumeMenuRequest') as bool;
 
   /// Meminta sistem menambahkan tombol ke panel. false = tambahkan manual.

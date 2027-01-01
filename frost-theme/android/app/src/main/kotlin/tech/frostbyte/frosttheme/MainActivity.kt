@@ -1,0 +1,266 @@
+package tech.frostbyte.frosttheme
+
+import android.Manifest
+import android.app.NotificationManager
+import android.app.StatusBarManager
+import android.content.pm.PackageManager
+import android.content.ComponentName
+import android.content.Intent
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executors
+
+class MainActivity : FlutterActivity() {
+    private val io = Executors.newSingleThreadExecutor()
+
+    // Panggilan Linux/engine bisa lama (unduh rootfs, tunggu VNC). Jangan memblokir io (overlay, statistik).
+    private val heavy = Executors.newCachedThreadPool()
+    private val heavyMethods = setOf(
+        "installRootfs", "wipeRootfs", "ensureVnc", "startDesktop", "ensureSsh", "engineStatus", "setupDesktop",
+    )
+
+    /** True setelah tombol panel ditekan, sampai dibaca Flutter. */
+    @Volatile
+    private var menuRequested = false
+
+    @Volatile
+    private var homeRequested = false
+
+    private var torch: Torch? = null
+
+    override fun onDestroy() {
+        torch?.close()
+        torch = null
+        super.onDestroy()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Juga setelah activity dibuat ulang (warna sistem berganti), agar beranda tema muncul lagi.
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) homeRequested = true
+        val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromHistory && intent.action == ACTION_MENU) menuRequested = true
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) homeRequested = true
+        if (intent.action == ACTION_MENU) menuRequested = true
+    }
+
+    /** Android 13+: minta sistem menambahkan tombol. false bila harus ditambahkan manual. */
+    private fun addTile(): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return false
+        runOnUiThread {
+            getSystemService(StatusBarManager::class.java).requestAddTileService(
+                ComponentName(this, FrostTileService::class.java),
+                "Frost Menu",
+                Icon.createWithResource(this, R.drawable.ic_frost_tile),
+                mainExecutor,
+            ) {}
+        }
+        return true
+    }
+
+    /** Mulai aktivasi warna sistem lewat Debugging nirkabel. */
+    private fun mulaiAktivasi(warna: Int): String {
+        if (Build.VERSION.SDK_INT < 31) return "tidak_didukung"
+        // Kode penyambungan diketik di notifikasi, jadi notifikasi wajib aktif.
+        if (!getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+            // Layar pengaturan notifikasi selalu bisa dipakai, juga bila izin pernah ditolak.
+            startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+            )
+            return "izin_notifikasi"
+        }
+        if (Settings.Global.getInt(contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 0) {
+            startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
+            return "pengembang_mati"
+        }
+        startForegroundService(
+            Intent(this, AktivasiService::class.java)
+                .setAction(AktivasiService.MULAI)
+                .putExtra(AktivasiService.WARNA, warna),
+        )
+        startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+        return "ok"
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        TpBridge(this).attach(flutterEngine)
+        val shizuku = ShizukuBridge(this)
+        val overlay = OverlayController()
+        val linux = LinuxEnv(this)
+        val stats = SystemStats(this)
+        val apps = AppsController(this)
+        val engine = EngineController(this, linux)
+        torch?.close()
+        torch = Torch(this)
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
+            // MediaPlayer dan izin ditangani di thread utama; hanya pembacaan daftar lagu di latar.
+            if (call.method.startsWith("music") && call.method != "musicScan") {
+                try {
+                    result.success(music(call))
+                } catch (e: Throwable) {
+                    result.error("NATIVE_ERROR", e.message, null)
+                }
+                return@setMethodCallHandler
+            }
+            // Semua panggilan berat dijalankan di thread terpisah.
+            (if (call.method in heavyMethods) heavy else io).execute {
+                try {
+                    val out = dispatch(call, shizuku, overlay, linux, stats, apps, engine)
+                    runOnUiThread { result.success(out) }
+                } catch (e: Throwable) {
+                    runOnUiThread { result.error("NATIVE_ERROR", e.message, null) }
+                }
+            }
+        }
+    }
+
+    private fun liveComponent() = ComponentName(this, ThemeWallpaperService::class.java)
+
+    private fun liveActive() =
+        android.app.WallpaperManager.getInstance(this).wallpaperInfo?.component == liveComponent()
+
+    private fun audioPermission() =
+        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+
+    private fun canReadAudio() =
+        Build.VERSION.SDK_INT < 23 || checkSelfPermission(audioPermission()) == PackageManager.PERMISSION_GRANTED
+
+    private fun music(c: MethodCall): Any? {
+        when (c.method) {
+            "musicRequest" -> if (Build.VERSION.SDK_INT >= 23) requestPermissions(arrayOf(audioPermission()), 42)
+            "musicPlay" -> MusicPlayer.play(this, c.argument<Number>("id")!!.toLong())
+            "musicToggle" -> MusicPlayer.toggle()
+            "musicNext" -> MusicPlayer.next()
+            "musicPrevious" -> MusicPlayer.previous()
+            "musicSeek" -> MusicPlayer.seek(c.argument<Int>("ms")!!)
+            "musicShuffle" -> MusicPlayer.shuffle = !MusicPlayer.shuffle
+            "musicRepeat" -> MusicPlayer.repeatOne = !MusicPlayer.repeatOne
+            "musicStop" -> MusicPlayer.stop()
+            "musicStatus" -> return MusicPlayer.status()
+            else -> throw NotImplementedError(c.method)
+        }
+        return null
+    }
+
+    private fun dispatch(
+        c: MethodCall,
+        z: ShizukuBridge,
+        o: OverlayController,
+        l: LinuxEnv,
+        st: SystemStats,
+        ap: AppsController,
+        eng: EngineController,
+    ): Any? = when (c.method) {
+        "shizukuStatus" -> z.status()
+        "shizukuRequest" -> { z.request(); null }
+        "applyOverlay" -> {
+            @Suppress("UNCHECKED_CAST")
+            o.apply(c.argument<String>("name")!!, c.argument<List<Map<String, String>>>("entries")!!)
+        }
+        "clearOverlays" -> o.clearAll()
+        "temaSistem" -> TemaSistem.terapkan(this, c.argument<Number>("warna")!!.toInt())
+        "kembalikanSistem" -> TemaSistem.kembalikan(this)
+        "statusSistem" -> TemaSistem.status(this)
+        "mulaiAktivasi" -> mulaiAktivasi(c.argument<Number>("warna")!!.toInt())
+        "overlayProbe" -> o.probe()
+        "linuxPaths" -> { l.prepareShell(); l.paths() }
+        "isRootfsInstalled" -> l.isInstalled(c.argument<String>("distro") ?: "alpine")
+        "installRootfs" -> l.install(c.argument<String>("distro") ?: "alpine")
+        "wipeRootfs" -> l.wipe(c.argument<String>("distro") ?: "alpine")
+        // Engine Nordix integration
+        "engineStatus" -> eng.status()
+        "ensureVnc" -> eng.ensureVnc(c.argument<String>("password"))
+        "startDesktop" -> eng.startDesktop(c.argument<String>("password"))
+        "ensureSsh" -> eng.ensureSsh()
+        "setupDesktop" -> eng.setupDesktop()
+        "setWallpaper" -> {
+            val png = c.argument<ByteArray>("png")!!
+            val wm = android.app.WallpaperManager.getInstance(this)
+            wm.setBitmap(
+                android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size), null, true,
+                android.app.WallpaperManager.FLAG_SYSTEM or android.app.WallpaperManager.FLAG_LOCK,
+            )
+            null
+        }
+        // Simpan gaya tema untuk wallpaper hidup; true bila wallpaper itu sedang terpasang.
+        "liveWallpaper" -> {
+            getSharedPreferences(ThemeWallpaperService.PREFS, MODE_PRIVATE).edit().apply {
+                for (key in listOf("style", "bg", "accent", "ink")) putInt(key, c.argument<Number>(key)!!.toInt())
+            }.apply()
+            liveActive()
+        }
+        "vncAuth" -> {
+            // Kunci DES versi VNC: tiap byte sandi dibalik urutan bitnya.
+            val pass = c.argument<String>("password")!!.toByteArray(Charsets.ISO_8859_1)
+            val key = ByteArray(8) { i ->
+                if (i < pass.size) (Integer.reverse(pass[i].toInt() and 0xFF) ushr 24).toByte() else 0
+            }
+            javax.crypto.Cipher.getInstance("DES/ECB/NoPadding").run {
+                init(javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "DES"))
+                doFinal(c.argument<ByteArray>("challenge")!!)
+            }
+        }
+        "pickLiveWallpaper" -> {
+            try {
+                startActivity(
+                    Intent(android.app.WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(
+                        android.app.WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, liveComponent(),
+                    ),
+                )
+            } catch (_: android.content.ActivityNotFoundException) {
+                startActivity(Intent(android.app.WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+            }
+            null
+        }
+        "stopLiveWallpaper" -> { if (liveActive()) android.app.WallpaperManager.getInstance(this).clear(); null }
+        "setNightMode" -> ShellRunner.run("cmd uimode night " + if (c.argument<Boolean>("dark") == true) "yes" else "no").ok
+        "systemStats" -> st.read()
+        "deviceInfo" -> {
+            val cm = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            mapOf(
+                "model" to "${Build.MANUFACTURER} ${Build.MODEL}",
+                "android" to Build.VERSION.RELEASE,
+                "kernel" to System.getProperty("os.version"),
+                "version" to packageManager.getPackageInfo(packageName, 0).versionName,
+                "online" to (cm.getNetworkCapabilities(cm.activeNetwork)
+                    ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true),
+            )
+        }
+        "listApps" -> ap.list()
+        "launchApp" -> ap.launch(c.argument<String>("package")!!)
+        "defaultApps" -> ap.defaults()
+        "openHomeSettings" -> { ap.openHomeSettings(); null }
+        // false = Frost masih beranda bawaan, jadi Android akan langsung membukanya lagi.
+        "exitLauncher" -> if (ap.isDefaultHome()) false else { runOnUiThread { MusicPlayer.stop(); finishAndRemoveTask() }; true }
+        // null = izin membaca musik belum diberikan.
+        "musicScan" -> if (canReadAudio()) MusicPlayer.scan(this) else null
+        "consumeMenuRequest" -> menuRequested.also { menuRequested = false }
+        "isDefaultHome" -> ap.isDefaultHome()
+        "consumeHomeRequest" -> homeRequested.also { homeRequested = false }
+        "addTile" -> addTile()
+        "torchStatus" -> torch?.on == true
+        "setTorch" -> torch?.set(c.argument<Boolean>("on") == true) == true
+        "openMusicApp" -> ap.openMusic()
+        "openSystemSettings" -> ap.openSystemSettings()
+        "openAppSettings" -> { ap.openAppSettings(c.argument<String>("package")!!); null }
+        else -> throw NotImplementedError(c.method)
+    }
+
+    companion object {
+        const val CHANNEL = "tech.frostbyte.frosttheme/system"
+        const val ACTION_MENU = "tech.frostbyte.frosttheme.MENU"
+    }
+}

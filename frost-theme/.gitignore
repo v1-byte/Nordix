@@ -1,0 +1,17 @@
+.dart_tool/
+build/
+.flutter-plugins*
+.packages
+*.iml
+.idea/
+android/.gradle/
+android/local.properties
+android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+# proot (libproot*.so) ikut repo, lihat jniLibs/arm64-v8a/README.md
+*.apk
+*.zip
+test/secops/failures/
+coverage/
+
+env.json
+android/app/src/main/assets/alpine-rootfs.bin*
